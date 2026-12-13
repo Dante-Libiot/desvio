@@ -56,7 +56,7 @@ MUESTREO = 25                                # m entre puntos al promediar hexá
 HORA_INI, HORA_FIN = 8, 21                   # jornada: 8:00 <= hora < 21:00
 SNAP = 25                                    # m, distancia máxima siniestro -> tramo
 RADIO_ACCESO = 150                           # m: entorno de la parada cuyo riesgo no se puede evitar (Supuesto 3)
-PENALIDAD = 1e6                              # s por arco crítico en el respaldo (mínimo de arcos críticos, luego tiempo)
+PENALIDAD = 120                              # s que "cuesta" cada arco crítico en el respaldo (se evita si el rodeo cuesta menos)
 VEL_DEFECTO = 30                             # km/h si OSM no trae velocidad para ese tipo de vía
 # Tiempo realista (sin congestión):
 FACTOR_VEL = 0.80                            # velocidad efectiva = 80 % de la máxima (CiDS UDP, Plaza Baquedano 2026)
@@ -461,8 +461,8 @@ class Red:
         else:
             mask = np.ones(self.E, bool)
         if suave:
-            # Respaldo cuando no hay ruta sin arcos críticos: cada arco crítico cuesta
-            # PENALIDAD, de modo que se minimiza primero su número y luego el tiempo.
+            # Respaldo cuando no hay ruta sin arcos críticos: cada arco crítico suma
+            # PENALIDAD segundos al costo, de modo que se evita solo si el rodeo cuesta menos.
             M = csr_matrix((self.T + PENALIDAD * (~mask), (self.U, self.V)), shape=(self.N, self.N))
             mask = np.ones(self.E, bool)
         else:
@@ -738,8 +738,12 @@ def figuras(r, t, res, ejemplo):
     a2.set_title("Beneficio: reducción (%)", fontsize=10, loc="left")
     for ax in (a1, a2):
         ax.set_xticks(xs, [f"{e}\n({fmt(f, 0)} %)" for e, f in zip(etiquetas, res["pct_factible"])], fontsize=8)
-        ax.spines[["top", "right"]].set_visible(False); ax.legend(frameon=False, fontsize=7)
+        ax.spines[["top", "right"]].set_visible(False)
         ax.tick_params(labelsize=8)
+    a1.legend(frameon=False, fontsize=7, loc="upper left")
+    lo, hi = a2.get_ylim()
+    a2.set_ylim(lo, hi + 0.35 * (hi - lo))  # espacio sobre las curvas para la leyenda
+    a2.legend(frameon=False, fontsize=7, loc="upper left", ncol=2)
     fig.text(0.01, -0.03, "Eje horizontal: q y, entre paréntesis, porcentaje de pares con ruta sin tramos críticos.", fontsize=7, color="#5b6166")
     fig.tight_layout()
     fig.savefig(os.path.join(OUT, "curva_q.png"), dpi=220, bbox_inches="tight"); plt.close(fig)
