@@ -23,6 +23,7 @@ export interface RouteResult {
   geomRapida: LonLat[][]; // una polilínea por tramo entre paradas
   geomSegura: LonLat[][];
   porQ: QSummary[];
+  sinRuta: number; // tramos entre paradas sin ningún camino en la red
 }
 
 export interface Meta {

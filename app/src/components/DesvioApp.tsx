@@ -36,6 +36,8 @@ export default function DesvioApp() {
   const [estado, setEstado] = useState<"cargando" | "listo" | "error">("cargando");
   const [error, setError] = useState("");
   const [stops, setStops] = useState<Stop[]>([]);
+  const stopsRef = useRef<Stop[]>([]);
+  stopsRef.current = stops;
   const [nombres, setNombres] = useState<Record<string, string>>({});
   const [q, setQ] = useState(0.01);
   const [res, setRes] = useState<RouteResult | null>(null);
@@ -90,8 +92,10 @@ export default function DesvioApp() {
     const mio = ++seq.current;
     setCalculando(true);
     router.current!.ruta(stops.map((s) => s.pos), q, opciones).then((r) => {
-      if (mio === seq.current) { setRes(r); setCalculando(false); }
-    }).catch((e) => { setCalculando(false); setAviso(e.message); });
+      if (mio !== seq.current) return;
+      setRes(r); setCalculando(false);
+      if (r.sinRuta > 0) setAviso(`${r.sinRuta === 1 ? "Un tramo" : `${r.sinRuta} tramos`} entre paradas no tiene camino por calles y no se cuenta. Mueve esa parada a una calle cercana.`);
+    }).catch((e) => { if (mio !== seq.current) return; setCalculando(false); setRes(null); setAviso(e.message); });
   }, [estado, stops, q, opciones]);
 
   // Ruta de un navegador convencional (OSRM), medida con el mismo modelo
@@ -133,8 +137,11 @@ export default function DesvioApp() {
 
   const agregar = useCallback(async (pos: LonLat, nombre?: string) => {
     if (estado !== "listo") return;
+    if (stopsRef.current.length >= MAX_PARADAS) { setAviso(`Puedes marcar hasta ${MAX_PARADAS} paradas.`); return; }
     const id = Math.random().toString(36).slice(2);
-    const enRed = await router.current!.ajustar(pos);
+    let enRed: LonLat;
+    try { enRed = await router.current!.ajustar(pos); }
+    catch (e) { setAviso(e instanceof Error ? e.message : "No se pudo agregar la parada."); return; }
     setStops((l) => (l.length >= MAX_PARADAS ? l : reetiquetar([...l, { id, label: "", pos: enRed }])));
     setNombres((n) => ({ ...n, [id]: nombre ?? "Buscando dirección…" }));
     if (!nombre) {
@@ -144,7 +151,9 @@ export default function DesvioApp() {
   }, [estado]);
 
   const mover = useCallback(async (id: string, pos: LonLat) => {
-    const enRed = await router.current!.ajustar(pos);
+    let enRed: LonLat;
+    try { enRed = await router.current!.ajustar(pos); }
+    catch (e) { setAviso(e instanceof Error ? e.message : "No se pudo mover la parada."); setStops((l) => [...l]); return; }
     setStops((l) => l.map((s) => (s.id === id ? { ...s, pos: enRed } : s)));
     const nm = await nombreDe(pos);
     setNombres((n) => ({ ...n, [id]: nm ?? "Punto en el mapa" }));

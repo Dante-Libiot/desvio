@@ -84,26 +84,35 @@ function clave(cx: number, cy: number) {
   return (cx + 100000) * 200000 + (cy + 100000);
 }
 
+const MAX_AJUSTE = 1500; // m: más lejos que esto la parada queda fuera de la red
+
+/** Nodo de la red más cercano a (lon, lat), o -1 si no hay ninguno a menos de MAX_AJUSTE. */
 function cercano(lon: number, lat: number): number {
   const g = G!;
+  if (!Number.isFinite(lon) || !Number.isFinite(lat)) return -1;
+  const c = Math.cos((lat * Math.PI) / 180);
   const cx = Math.floor(lon / CELDA), cy = Math.floor(lat / CELDA);
+  const rMax = Math.ceil(MAX_AJUSTE / (111320 * CELDA * c)) + 1;
   let mejor = -1, md = Infinity;
-  for (let r = 0; r < 40 && (mejor < 0 || r < 2); r++) {
+  for (let r = 0; r <= rMax; r++) {
+    // todo nodo del anillo r está al menos a (r - 1) celdas: si eso ya supera al mejor, se termina
+    if (mejor >= 0 && (r - 1) * CELDA * c > Math.sqrt(md)) break;
     for (let dx = -r; dx <= r; dx++)
       for (let dy = -r; dy <= r; dy++) {
         if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
         const l = celda!.get(clave(cx + dx, cy + dy));
         if (!l) continue;
         for (const i of l) {
-          const ddx = (g.lon[i] - lon) * Math.cos((lat * Math.PI) / 180);
-          const ddy = g.lat[i] - lat;
+          const ddx = (g.lon[i] - lon) * c, ddy = g.lat[i] - lat;
           const d = ddx * ddx + ddy * ddy;
           if (d < md) { md = d; mejor = i; }
         }
       }
   }
-  return mejor;
+  return mejor >= 0 && Math.sqrt(md) * 111320 <= MAX_AJUSTE ? mejor : -1;
 }
+
+const FUERA = "Ese punto está fuera del área de Desvío: no hay calles del Gran Santiago a menos de 1,5 km.";
 
 /** Marca con `m` los nodos a menos de RADIO_ACCESO metros del nodo n. */
 function marcarEntorno(n: number, arr: Uint32Array, m: number) {
@@ -278,15 +287,18 @@ function geometria(arcos: number[]): LonLat[] {
 
 function calcular(stops: LonLat[], q: number, qOpciones: number[]): RouteResult {
   const nodos = stops.map(([lo, la]) => cercano(lo, la));
+  if (nodos.some((n) => n < 0)) throw new Error(FUERA);
   const qs = Array.from(new Set([q, ...qOpciones])).sort((a, b) => a - b);
   let rapida = cero();
   const porQ = new Map<number, { m: Metrics; sin: number }>(qs.map((x) => [x, { m: cero(), sin: 0 }]));
   const geomRapida: LonLat[][] = [], geomSegura: LonLat[][] = [];
+  let sinRuta = 0, validos = 0;
   for (let i = 0; i + 1 < nodos.length; i++) {
     const o = nodos[i], z = nodos[i + 1];
     if (o === z) continue;
     const cr = ruta(o, z, 0);
-    if (!cr) continue;
+    if (!cr) { sinRuta++; continue; }
+    validos++;
     rapida = sumar(rapida, medir(cr));
     geomRapida.push(geometria(cr));
     for (const x of qs) {
@@ -297,8 +309,10 @@ function calcular(stops: LonLat[], q: number, qOpciones: number[]): RouteResult 
       if (x === q) geomSegura.push(geometria(cs));
     }
   }
+  if (validos === 0 && sinRuta === 0) throw new Error("Las paradas quedaron en el mismo punto de la calle. Sepáralas un poco.");
+  if (validos === 0) throw new Error("No hay un camino por calles entre esas paradas. Mueve alguna a una calle cercana.");
   const sel = porQ.get(q)!;
-  return {
+  return { sinRuta,
     stops: nodos.map((n) => [G!.lon[n], G!.lat[n]] as LonLat),
     q, rapida, segura: sel.m, sinAlternativa: sel.sin, geomRapida, geomSegura,
     porQ: qOpciones.map((x) => ({ q: x, metrics: porQ.get(x)!.m, sinAlternativa: porQ.get(x)!.sin }) as QSummary),
@@ -357,6 +371,7 @@ self.onmessage = async (ev: MessageEvent) => {
       self.postMessage({ id, ok: true, data: medirNodosOSM(ev.data.tramos) });
     } else if (tipo === "ajustar") {
       const n = cercano(ev.data.pos[0], ev.data.pos[1]);
+      if (n < 0) throw new Error(FUERA);
       self.postMessage({ id, ok: true, data: [G!.lon[n], G!.lat[n]] });
     }
   } catch (err) {
