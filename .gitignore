@@ -1,0 +1,9 @@
+app/node_modules
+app/.next
+app/out
+app/next-env.d.ts
+app/.env*.local
+app/.vercel
+pipeline/cache
+pipeline/__pycache__
+pipeline/resultados/tramos_riesgo.csv

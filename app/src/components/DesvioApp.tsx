@@ -1,0 +1,271 @@
+"use client";
+
+import type { Session } from "@supabase/supabase-js";
+import dynamic from "next/dynamic";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { pct } from "../lib/format";
+import { cargarHexagonos, Router } from "../lib/router";
+import { supabase } from "../lib/supabase";
+import type { Lugar, LonLat, Meta, RouteResult, Stop } from "../lib/types";
+import Cuenta, { type Recorrido } from "./Cuenta";
+import { Buscador, Comparacion, Marca, Paradas, Proteccion, Senal } from "./Panel";
+
+const MapView = dynamic(() => import("./MapView"), { ssr: false });
+
+const LETRAS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+const MAX_PARADAS = 26;
+const Q_DEF = [0.005, 0.01, 0.02, 0.05, 0.1];
+
+async function nombreDe([lon, lat]: LonLat): Promise<string | null> {
+  try {
+    const r = await fetch(`https://photon.komoot.io/reverse?lon=${lon}&lat=${lat}&limit=1`);
+    const p = (await r.json()).features?.[0]?.properties;
+    if (!p) return null;
+    const calle = [p.street, p.housenumber].filter(Boolean).join(" ");
+    return [calle || p.name, p.district || p.city].filter(Boolean).join(", ") || null;
+  } catch {
+    return null;
+  }
+}
+
+const mes = (f: string) => new Date(f.slice(0, 10) + "T12:00:00").toLocaleDateString("es-CL", { month: "long", year: "numeric" });
+
+export default function DesvioApp() {
+  const router = useRef<Router | null>(null);
+  const [meta, setMeta] = useState<Meta | null>(null);
+  const [estado, setEstado] = useState<"cargando" | "listo" | "error">("cargando");
+  const [error, setError] = useState("");
+  const [stops, setStops] = useState<Stop[]>([]);
+  const [nombres, setNombres] = useState<Record<string, string>>({});
+  const [q, setQ] = useState(0.01);
+  const [res, setRes] = useState<RouteResult | null>(null);
+  const [calculando, setCalculando] = useState(false);
+  const [criticos, setCriticos] = useState<GeoJSON.FeatureCollection | null>(null);
+  const [hex, setHex] = useState<GeoJSON.FeatureCollection | null>(null);
+  const [verCriticos, setVerCriticos] = useState(true);
+  const [verDelitos, setVerDelitos] = useState(false);
+  const [sesion, setSesion] = useState<Session | null>(null);
+  const [cuentaAbierta, setCuentaAbierta] = useState(false);
+  const [lugares, setLugares] = useState<Lugar[]>([]);
+  const [recorridos, setRecorridos] = useState<Recorrido[]>([]);
+  const [qPref, setQPref] = useState(0.01);
+  const [aviso, setAviso] = useState("");
+  const seq = useRef(0);
+  const opciones = meta?.q_opciones ?? Q_DEF;
+
+  // Carga de la red y los datos
+  useEffect(() => {
+    const r = new Router();
+    router.current = r;
+    (async () => {
+      try {
+        const m: Meta = await (await fetch("/data/meta.json")).json();
+        setMeta(m);
+        await r.init("/data/grafo.bin", m.radio_acceso);
+        setEstado("listo");
+      } catch (e) {
+        setEstado("error");
+        setError(e instanceof Error ? e.message : "No se pudo cargar la red vial.");
+      }
+    })();
+    cargarHexagonos("/data/hex.bin").then(setHex).catch(() => setHex(null));
+    return () => r.terminar();
+  }, []);
+
+  // Tramos críticos del q elegido
+  useEffect(() => {
+    if (estado !== "listo") return;
+    router.current!.criticos(q).then(setCriticos);
+  }, [estado, q]);
+
+  // Ruta
+  useEffect(() => {
+    if (estado !== "listo") return;
+    if (stops.length < 2) { setRes(null); return; }
+    const mio = ++seq.current;
+    setCalculando(true);
+    router.current!.ruta(stops.map((s) => s.pos), q, opciones).then((r) => {
+      if (mio === seq.current) { setRes(r); setCalculando(false); }
+    }).catch((e) => { setCalculando(false); setAviso(e.message); });
+  }, [estado, stops, q, opciones]);
+
+  // Sesión de Supabase
+  useEffect(() => {
+    if (!supabase) return;
+    supabase.auth.getSession().then(({ data }) => setSesion(data.session));
+    const { data } = supabase.auth.onAuthStateChange((_e, s) => setSesion(s));
+    return () => data.subscription.unsubscribe();
+  }, []);
+
+  const cargarCuenta = useCallback(async () => {
+    if (!supabase || !sesion) { setLugares([]); setRecorridos([]); return; }
+    const [l, r, p] = await Promise.all([
+      supabase.from("lugares").select("id,nombre,tipo,lon,lat").order("creado", { ascending: true }),
+      supabase.from("recorridos").select("*").order("creado", { ascending: false }).limit(20),
+      supabase.from("perfiles").select("q_preferido").eq("id", sesion.user.id).maybeSingle(),
+    ]);
+    if (l.data) setLugares(l.data as Lugar[]);
+    if (r.data) setRecorridos(r.data as Recorrido[]);
+    if (p.data?.q_preferido) { setQPref(p.data.q_preferido); setQ(p.data.q_preferido); }
+  }, [sesion]);
+
+  useEffect(() => { cargarCuenta(); }, [cargarCuenta]);
+
+  const reetiquetar = (l: Stop[]) => l.map((s, i) => ({ ...s, label: LETRAS[i] }));
+
+  const agregar = useCallback(async (pos: LonLat, nombre?: string) => {
+    if (estado !== "listo") return;
+    const id = Math.random().toString(36).slice(2);
+    const enRed = await router.current!.ajustar(pos);
+    setStops((l) => (l.length >= MAX_PARADAS ? l : reetiquetar([...l, { id, label: "", pos: enRed }])));
+    setNombres((n) => ({ ...n, [id]: nombre ?? "Buscando dirección…" }));
+    if (!nombre) {
+      const nm = await nombreDe(pos);
+      setNombres((n) => ({ ...n, [id]: nm ?? "Punto en el mapa" }));
+    }
+  }, [estado]);
+
+  const mover = useCallback(async (id: string, pos: LonLat) => {
+    const enRed = await router.current!.ajustar(pos);
+    setStops((l) => l.map((s) => (s.id === id ? { ...s, pos: enRed } : s)));
+    const nm = await nombreDe(pos);
+    setNombres((n) => ({ ...n, [id]: nm ?? "Punto en el mapa" }));
+  }, []);
+
+  const quitar = (id: string) => setStops((l) => reetiquetar(l.filter((s) => s.id !== id)));
+
+  const casa = useMemo(() => {
+    const c = lugares.find((l) => l.tipo === "casa");
+    return c ? ([c.lon, c.lat] as LonLat) : null;
+  }, [lugares]);
+
+  async function guardarLugar(s: Stop, nombre: string, tipo: Lugar["tipo"]) {
+    if (!supabase || !sesion) return;
+    const { error } = await supabase.from("lugares").insert({ user_id: sesion.user.id, nombre, tipo, lon: s.pos[0], lat: s.pos[1] });
+    setAviso(error ? `No se pudo guardar el lugar: ${error.message}` : `Guardado en tus lugares: ${nombre}`);
+    cargarCuenta();
+  }
+
+  async function guardarRecorrido() {
+    if (!supabase || !sesion || !res) return;
+    const { error } = await supabase.from("recorridos").insert({
+      user_id: sesion.user.id, q, paradas: stops.map((s) => s.pos),
+      min_rapida: res.rapida.tiempo / 60, min_segura: res.segura.tiempo / 60,
+      criticos_rapida: res.rapida.criticos, criticos_segura: res.segura.criticos,
+    });
+    setAviso(error ? `No se pudo guardar el recorrido: ${error.message}` : "Recorrido guardado");
+    cargarCuenta();
+  }
+
+  async function cambiarQPref(x: number) {
+    setQPref(x); setQ(x);
+    if (supabase && sesion) await supabase.from("perfiles").upsert({ id: sesion.user.id, q_preferido: x });
+  }
+
+  async function borrarLugar(id: string) {
+    if (!supabase) return;
+    await supabase.from("lugares").delete().eq("id", id);
+    cargarCuenta();
+  }
+
+  function cargarRecorrido(r: Recorrido) {
+    const nuevos = r.paradas.map((p, i) => ({ id: Math.random().toString(36).slice(2), label: LETRAS[i], pos: p as LonLat }));
+    setStops(nuevos);
+    setNombres(Object.fromEntries(nuevos.map((s) => [s.id, "Parada guardada"])));
+    setQ(r.q);
+    setCuentaAbierta(false);
+    nuevos.forEach(async (s) => { const nm = await nombreDe(s.pos); if (nm) setNombres((n) => ({ ...n, [s.id]: nm })); });
+  }
+
+  function miUbicacion() {
+    if (!navigator.geolocation) { setAviso("Tu navegador no permite obtener la ubicación."); return; }
+    navigator.geolocation.getCurrentPosition(
+      (p) => agregar([p.coords.longitude, p.coords.latitude], "Mi ubicación"),
+      () => setAviso("No se pudo obtener tu ubicación. Revisa el permiso del navegador."),
+      { enableHighAccuracy: true, timeout: 10000 },
+    );
+  }
+
+  useEffect(() => {
+    if (!aviso) return;
+    const t = setTimeout(() => setAviso(""), 4000);
+    return () => clearTimeout(t);
+  }, [aviso]);
+
+  return (
+    <main className="app">
+      <section className="panel" aria-label="Planificar ruta">
+        <header className="cabecera">
+          <Marca />
+          <button className="boton" onClick={() => setCuentaAbierta(true)}>
+            {sesion ? "Mi cuenta" : "Entrar"}
+          </button>
+        </header>
+        <p className="bajada">La ruta más rápida entre tus entregas, sin las cuadras más peligrosas de Santiago.</p>
+
+        <section className="seccion" aria-labelledby="t-paradas">
+          <h2 id="t-paradas">Paradas <small>{stops.length > 0 ? `${stops.length} de ${MAX_PARADAS}` : ""}</small></h2>
+          <Buscador bbox={meta?.bbox ?? null} onElegir={(pos, n) => agregar(pos, n)} />
+          <div className="atajos">
+            <button className="chip" onClick={miUbicacion}>Mi ubicación</button>
+            {lugares.map((l) => (
+              <button key={l.id} className="chip" onClick={() => agregar([l.lon, l.lat], l.nombre)}>{l.nombre}</button>
+            ))}
+            {stops.length > 0 && <button className="chip" onClick={() => { setStops([]); setNombres({}); }}>Limpiar</button>}
+          </div>
+          <Paradas stops={stops} nombres={nombres} onQuitar={quitar} onGuardar={guardarLugar} puedeGuardar={!!sesion} />
+        </section>
+
+        <section className="seccion" aria-labelledby="t-proteccion">
+          <h2 id="t-proteccion">Protección</h2>
+          <Proteccion opciones={opciones} q={q} onQ={setQ} res={res} />
+        </section>
+
+        {res && (
+          <section className="seccion" aria-labelledby="t-resultado" aria-busy={calculando}>
+            <h2 id="t-resultado">Tu ruta <small>{calculando ? "Recalculando…" : `protección ${pct(q)}`}</small></h2>
+            <Senal res={res} />
+            <Comparacion res={res} />
+            {sesion && <button className="boton" style={{ marginTop: 12 }} onClick={guardarRecorrido}>Guardar recorrido</button>}
+          </section>
+        )}
+
+        <section className="seccion capas" aria-labelledby="t-capas">
+          <h2 id="t-capas">En el mapa</h2>
+          <label><input type="checkbox" checked={verCriticos} onChange={(e) => setVerCriticos(e.target.checked)} />
+            Cuadras críticas <span className="muestra" style={{ background: "#e3a008" }} /> siniestros <span className="muestra" style={{ background: "#b3261e" }} /> delitos</label>
+          <label><input type="checkbox" checked={verDelitos} onChange={(e) => setVerDelitos(e.target.checked)} disabled={!hex} />
+            Robos registrados por Carabineros (últimos 12 meses)</label>
+        </section>
+
+        <footer className="pie">
+          <p>Siniestros de tránsito: CONASET {meta?.conaset.periodo ?? "2020–2025"}, entre las {meta?.conaset.jornada[0] ?? 8} y las {meta?.conaset.jornada[1] ?? 21} h. Robos con violencia y con fuerza: STOP Carabineros, {meta ? `${mes(meta.stop.desde)} a ${mes(meta.stop.hasta)}` : "últimos 12 meses"}. Red vial: OpenStreetMap.</p>
+          <p>Tiempos a flujo libre, sin congestión. Proyecto de Grafos y Algoritmos, Universidad Diego Portales.</p>
+        </footer>
+      </section>
+
+      <section className="mapa" aria-label="Mapa">
+        <MapView bbox={meta?.bbox ?? null} stops={stops} casa={casa} geomRapida={res?.geomRapida ?? []} geomSegura={res?.geomSegura ?? []}
+          criticos={criticos} hexagonos={hex} verCriticos={verCriticos} verDelitos={verDelitos} onClick={agregar} onMover={mover} />
+        {estado === "cargando" && (
+          <div className="aviso-mapa cargando" role="status"><span>Cargando la red vial del Gran Santiago</span><span className="barra" /></div>
+        )}
+        {estado === "error" && <div className="aviso-mapa error" role="alert">{error} Recarga la página para intentarlo de nuevo.</div>}
+        {estado === "listo" && stops.length < 2 && !aviso && (
+          <div className="aviso-mapa">{stops.length === 0 ? "Haz clic en el mapa para marcar tu primera parada." : "Marca la siguiente parada."}</div>
+        )}
+        {aviso && <div className="aviso-mapa" role="status">{aviso}</div>}
+        {meta?.demo && (
+          <div className="aviso-mapa error" style={{ top: "auto", bottom: 16 }} role="note">
+            Datos de prueba (grilla sintética). Corre el pipeline y copia la carpeta web/ a public/data/ antes de publicar.
+          </div>
+        )}
+      </section>
+
+      {cuentaAbierta && (
+        <Cuenta sesion={sesion} lugares={lugares} recorridos={recorridos} qPreferido={qPref} opciones={opciones}
+          onCerrar={() => setCuentaAbierta(false)} onQPreferido={cambiarQPref} onBorrarLugar={borrarLugar} onCargar={cargarRecorrido} />
+      )}
+    </main>
+  );
+}

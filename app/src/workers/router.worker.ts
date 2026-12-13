@@ -1,0 +1,311 @@
+/// <reference lib="webworker" />
+// Ruteo de Desvío en el navegador: Dijkstra sobre el grafo del Gran Santiago.
+// Mismo modelo que el informe: mínimo tiempo sin arcos críticos
+// (max(P_vial, P_delito) > 1 - q), salvo el primer y el último arco.
+
+import type { LonLat, Metrics, QSummary, RouteResult } from "../lib/types";
+
+interface Grafo {
+  N: number;
+  E: number;
+  lon: Float32Array;
+  lat: Float32Array;
+  off: Uint32Array;
+  src: Uint32Array;
+  dst: Uint32Array;
+  t: Uint16Array; // decisegundos
+  riesgo: Uint16Array; // max(pv, pd) * 65535
+  pv: Uint16Array;
+  pd: Uint16Array;
+  sin: Uint16Array;
+  del: Uint16Array; // eventos * 10
+  len: Uint16Array;
+  gIni: Uint32Array; // índice del primer punto intermedio de cada arco
+  ng: Uint8Array;
+  gpts: Float32Array;
+}
+
+let G: Grafo | null = null;
+let celda: Map<number, number[]> | null = null;
+const CELDA = 0.004;
+const UMBRAL_REF = 0.99; // tramos críticos de referencia (q = 1 %)
+let RADIO_ACCESO = 150; // m: entorno de la parada cuyo riesgo no se puede evitar
+
+function parsear(buf: ArrayBuffer): Grafo {
+  const dv = new DataView(buf);
+  const magic = String.fromCharCode(dv.getUint8(0), dv.getUint8(1), dv.getUint8(2), dv.getUint8(3));
+  if (magic !== "DSV1") throw new Error("grafo.bin no tiene el formato esperado");
+  const N = dv.getUint32(4, true);
+  const E = dv.getUint32(8, true);
+  let p = 12;
+  const tomar = <T>(Ctor: new (b: ArrayBuffer) => T, n: number, bytes: number): T => {
+    const out = new Ctor(buf.slice(p, p + n * bytes));
+    p += n * bytes;
+    return out;
+  };
+  const lon = tomar(Float32Array, N, 4);
+  const lat = tomar(Float32Array, N, 4);
+  const off = tomar(Uint32Array, N + 1, 4);
+  const dst = tomar(Uint32Array, E, 4);
+  const t = tomar(Uint16Array, E, 2);
+  const pv = tomar(Uint16Array, E, 2);
+  const pd = tomar(Uint16Array, E, 2);
+  const sin = tomar(Uint16Array, E, 2);
+  const del = tomar(Uint16Array, E, 2);
+  const len = tomar(Uint16Array, E, 2);
+  const ng = tomar(Uint8Array, E, 1);
+  let total = 0;
+  const gIni = new Uint32Array(E);
+  for (let e = 0; e < E; e++) {
+    gIni[e] = total;
+    total += ng[e];
+  }
+  const gpts = tomar(Float32Array, total * 2, 4);
+  const src = new Uint32Array(E);
+  const riesgo = new Uint16Array(E);
+  for (let u = 0; u < N; u++) for (let e = off[u]; e < off[u + 1]; e++) src[e] = u;
+  for (let e = 0; e < E; e++) riesgo[e] = Math.max(pv[e], pd[e]);
+  return { N, E, lon, lat, off, src, dst, t, riesgo, pv, pd, sin, del, len, gIni, ng, gpts };
+}
+
+function indexar(g: Grafo) {
+  const m = new Map<number, number[]>();
+  for (let i = 0; i < g.N; i++) {
+    const k = clave(Math.floor(g.lon[i] / CELDA), Math.floor(g.lat[i] / CELDA));
+    let l = m.get(k);
+    if (!l) m.set(k, (l = []));
+    l.push(i);
+  }
+  return m;
+}
+
+function clave(cx: number, cy: number) {
+  return (cx + 100000) * 200000 + (cy + 100000);
+}
+
+function cercano(lon: number, lat: number): number {
+  const g = G!;
+  const cx = Math.floor(lon / CELDA), cy = Math.floor(lat / CELDA);
+  let mejor = -1, md = Infinity;
+  for (let r = 0; r < 40 && (mejor < 0 || r < 2); r++) {
+    for (let dx = -r; dx <= r; dx++)
+      for (let dy = -r; dy <= r; dy++) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+        const l = celda!.get(clave(cx + dx, cy + dy));
+        if (!l) continue;
+        for (const i of l) {
+          const ddx = (g.lon[i] - lon) * Math.cos((lat * Math.PI) / 180);
+          const ddy = g.lat[i] - lat;
+          const d = ddx * ddx + ddy * ddy;
+          if (d < md) { md = d; mejor = i; }
+        }
+      }
+  }
+  return mejor;
+}
+
+/** Marca con `m` los nodos a menos de RADIO_ACCESO metros del nodo n. */
+function marcarEntorno(n: number, arr: Uint32Array, m: number) {
+  const g = G!;
+  const lon = g.lon[n], lat = g.lat[n];
+  const kx = 111320 * Math.cos((lat * Math.PI) / 180), ky = 110540;
+  const r = Math.ceil(RADIO_ACCESO / (CELDA * ky)) + 1;
+  const cx = Math.floor(lon / CELDA), cy = Math.floor(lat / CELDA);
+  arr[n] = m;
+  for (let dx = -r; dx <= r; dx++)
+    for (let dy = -r; dy <= r; dy++) {
+      const l = celda!.get(clave(cx + dx, cy + dy));
+      if (!l) continue;
+      for (const i of l) {
+        const ex = (g.lon[i] - lon) * kx, ey = (g.lat[i] - lat) * ky;
+        if (ex * ex + ey * ey <= RADIO_ACCESO * RADIO_ACCESO) arr[i] = m;
+      }
+    }
+}
+
+// --- Dijkstra con montículo binario sobre arreglos tipados ---
+let dist: Float64Array, prevE: Int32Array, sello: Uint32Array, cerrado: Uint32Array;
+let entO: Uint32Array, entZ: Uint32Array;
+let marca = 0;
+let heapN: Int32Array, heapK: Float64Array, heapLen = 0;
+
+function prepararBuffers(N: number) {
+  dist = new Float64Array(N);
+  prevE = new Int32Array(N);
+  sello = new Uint32Array(N);
+  entO = new Uint32Array(N);
+  entZ = new Uint32Array(N);
+  cerrado = new Uint32Array(N);
+  heapN = new Int32Array(N * 4 + 16);
+  heapK = new Float64Array(N * 4 + 16);
+}
+
+function push(n: number, k: number) {
+  if (heapLen >= heapN.length) {
+    const nn = new Int32Array(heapN.length * 2); nn.set(heapN); heapN = nn;
+    const nk = new Float64Array(heapK.length * 2); nk.set(heapK); heapK = nk;
+  }
+  let i = heapLen++;
+  while (i > 0) {
+    const p = (i - 1) >> 1;
+    if (heapK[p] <= k) break;
+    heapN[i] = heapN[p]; heapK[i] = heapK[p]; i = p;
+  }
+  heapN[i] = n; heapK[i] = k;
+}
+
+function pop(): number {
+  const top = heapN[0];
+  const n = heapN[--heapLen], k = heapK[heapLen];
+  let i = 0;
+  for (;;) {
+    let c = 2 * i + 1;
+    if (c >= heapLen) break;
+    if (c + 1 < heapLen && heapK[c + 1] < heapK[c]) c++;
+    if (heapK[c] >= k) break;
+    heapN[i] = heapN[c]; heapK[i] = heapK[c]; i = c;
+  }
+  heapN[i] = n; heapK[i] = k;
+  return top;
+}
+
+/** Arcos de la ruta de menor tiempo de o a z, o null si no existe. */
+function ruta(o: number, z: number, q: number): number[] | null {
+  const g = G!;
+  const lim = q > 0 ? Math.floor((1 - q) * 65535) : 65535;
+  marca++;
+  heapLen = 0;
+  if (q > 0) { marcarEntorno(o, entO, marca); marcarEntorno(z, entZ, marca); }
+  sello[o] = marca; dist[o] = 0; prevE[o] = -1;
+  push(o, 0);
+  while (heapLen > 0) {
+    const kTop = heapK[0];
+    const u = pop();
+    if (cerrado[u] === marca) continue;
+    if (kTop > dist[u]) continue;
+    cerrado[u] = marca;
+    if (u === z) break;
+    const du = dist[u];
+    for (let e = g.off[u]; e < g.off[u + 1]; e++) {
+      const v = g.dst[e];
+      if (q > 0 && g.riesgo[e] > lim && entO[u] !== marca && entZ[v] !== marca) continue;
+      const nd = du + g.t[e];
+      if (sello[v] !== marca || nd < dist[v]) {
+        sello[v] = marca; dist[v] = nd; prevE[v] = e;
+        push(v, nd);
+      }
+    }
+  }
+  if (sello[z] !== marca || cerrado[z] !== marca) return null;
+  const arcos: number[] = [];
+  let n = z;
+  while (n !== o) { const e = prevE[n]; arcos.push(e); n = G!.src[e]; }
+  return arcos.reverse();
+}
+
+function medir(arcos: number[]): Metrics {
+  const g = G!;
+  let t = 0, l = 0, s = 0, d = 0, c = 0;
+  const ref = Math.floor(UMBRAL_REF * 65535);
+  for (const e of arcos) {
+    t += g.t[e] / 10; l += g.len[e]; s += g.sin[e];
+    d += (g.del[e] / 10) * (g.len[e] / 1000);
+    if (g.riesgo[e] > ref) c++;
+  }
+  return { tiempo: t, largo: l, siniestros: s, delitos: d, criticos: c };
+}
+
+function sumar(a: Metrics, b: Metrics): Metrics {
+  return { tiempo: a.tiempo + b.tiempo, largo: a.largo + b.largo, siniestros: a.siniestros + b.siniestros,
+    delitos: a.delitos + b.delitos, criticos: a.criticos + b.criticos };
+}
+
+const cero = (): Metrics => ({ tiempo: 0, largo: 0, siniestros: 0, delitos: 0, criticos: 0 });
+
+function geometria(arcos: number[]): LonLat[] {
+  const g = G!;
+  const out: LonLat[] = [];
+  arcos.forEach((e, k) => {
+    const u = g.src[e], v = g.dst[e];
+    if (k === 0) out.push([g.lon[u], g.lat[u]]);
+    for (let i = 0; i < g.ng[e]; i++) {
+      const j = (g.gIni[e] + i) * 2;
+      out.push([g.gpts[j], g.gpts[j + 1]]);
+    }
+    out.push([g.lon[v], g.lat[v]]);
+  });
+  return out;
+}
+
+function calcular(stops: LonLat[], q: number, qOpciones: number[]): RouteResult {
+  const nodos = stops.map(([lo, la]) => cercano(lo, la));
+  const qs = Array.from(new Set([q, ...qOpciones])).sort((a, b) => a - b);
+  let rapida = cero();
+  const porQ = new Map<number, { m: Metrics; sin: number }>(qs.map((x) => [x, { m: cero(), sin: 0 }]));
+  const geomRapida: LonLat[][] = [], geomSegura: LonLat[][] = [];
+  for (let i = 0; i + 1 < nodos.length; i++) {
+    const o = nodos[i], z = nodos[i + 1];
+    if (o === z) continue;
+    const cr = ruta(o, z, 0);
+    if (!cr) continue;
+    rapida = sumar(rapida, medir(cr));
+    geomRapida.push(geometria(cr));
+    for (const x of qs) {
+      let cs = ruta(o, z, x);
+      const acc = porQ.get(x)!;
+      if (!cs) { cs = cr; acc.sin++; }
+      acc.m = sumar(acc.m, medir(cs));
+      if (x === q) geomSegura.push(geometria(cs));
+    }
+  }
+  const sel = porQ.get(q)!;
+  return {
+    stops: nodos.map((n) => [G!.lon[n], G!.lat[n]] as LonLat),
+    q, rapida, segura: sel.m, sinAlternativa: sel.sin, geomRapida, geomSegura,
+    porQ: qOpciones.map((x) => ({ q: x, metrics: porQ.get(x)!.m, sinAlternativa: porQ.get(x)!.sin }) as QSummary),
+  };
+}
+
+function criticos(q: number) {
+  const g = G!;
+  const lim = Math.floor((1 - q) * 65535);
+  const feats: unknown[] = [];
+  for (let e = 0; e < g.E; e++) {
+    if (g.riesgo[e] <= lim) continue;
+    const u = g.src[e], v = g.dst[e];
+    if (u > v) {
+      // si existe el arco inverso, ya se dibujó desde el otro lado
+      let hay = false;
+      for (let f = g.off[v]; f < g.off[v + 1]; f++) if (g.dst[f] === u) { hay = true; break; }
+      if (hay) continue;
+    }
+    const vial = g.pv[e] > lim, delito = g.pd[e] > lim;
+    feats.push({ type: "Feature", properties: { tipo: vial && delito ? "ambos" : vial ? "vial" : "delito" },
+      geometry: { type: "LineString", coordinates: geometria([e]) } });
+  }
+  return { type: "FeatureCollection", features: feats };
+}
+
+self.onmessage = async (ev: MessageEvent) => {
+  const { id, tipo } = ev.data;
+  try {
+    if (tipo === "init") {
+      const r = await fetch(ev.data.url);
+      if (!r.ok) throw new Error(`No se pudo cargar la red vial (${r.status})`);
+      G = parsear(await r.arrayBuffer());
+      if (typeof ev.data.radio === "number") RADIO_ACCESO = ev.data.radio;
+      celda = indexar(G);
+      prepararBuffers(G.N);
+      self.postMessage({ id, ok: true, data: { N: G.N, E: G.E } });
+    } else if (tipo === "ruta") {
+      self.postMessage({ id, ok: true, data: calcular(ev.data.stops, ev.data.q, ev.data.qOpciones) });
+    } else if (tipo === "criticos") {
+      self.postMessage({ id, ok: true, data: criticos(ev.data.q) });
+    } else if (tipo === "ajustar") {
+      const n = cercano(ev.data.pos[0], ev.data.pos[1]);
+      self.postMessage({ id, ok: true, data: [G!.lon[n], G!.lat[n]] });
+    }
+  } catch (err) {
+    self.postMessage({ id, ok: false, error: err instanceof Error ? err.message : String(err) });
+  }
+};

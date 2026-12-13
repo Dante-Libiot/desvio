@@ -1,0 +1,167 @@
+{
+ "nombre": "Desvío",
+ "demo": false,
+ "bbox": [
+  -70.87,
+  -33.66,
+  -70.45,
+  -33.29
+ ],
+ "nodos": 121127,
+ "arcos": 297900,
+ "tramos": 171930,
+ "q_base": 0.01,
+ "q_opciones": [
+  0.005,
+  0.01,
+  0.02,
+  0.05,
+  0.1
+ ],
+ "radio_acceso": 150,
+ "stop": {
+  "desde": "2025-12-12 23:59",
+  "hasta": "2026-12-12 00:00",
+  "capas": [
+   "EVE_ROB_VI",
+   "EVE_ROB_FU"
+  ]
+ },
+ "conaset": {
+  "periodo": "2020-2025",
+  "jornada": [
+   8,
+   21
+  ]
+ },
+ "sensibilidad": [
+  {
+   "q": 0.0,
+   "pct_factible": 100.0,
+   "pct_rapida_cruza": 53.0,
+   "pct_cambia": 51.67,
+   "aum_tiempo_media_pct": 6.77,
+   "aum_tiempo_mediana_pct": 0.23,
+   "aum_tiempo_p90_pct": 24.88,
+   "aum_tiempo_s": 17.95,
+   "red_siniestros_pct": 34.2,
+   "red_exp_del_pct": 13.23,
+   "red_criticos1_pct": 46.09
+  },
+  {
+   "q": 0.01,
+   "pct_factible": 100.0,
+   "pct_rapida_cruza": 72.67,
+   "pct_cambia": 71.0,
+   "aum_tiempo_media_pct": 18.43,
+   "aum_tiempo_mediana_pct": 3.79,
+   "aum_tiempo_p90_pct": 50.02,
+   "aum_tiempo_s": 51.11,
+   "red_siniestros_pct": 43.49,
+   "red_exp_del_pct": 14.38,
+   "red_criticos1_pct": 93.46
+  },
+  {
+   "q": 0.02,
+   "pct_factible": 97.33,
+   "pct_rapida_cruza": 87.67,
+   "pct_cambia": 84.67,
+   "aum_tiempo_media_pct": 47.89,
+   "aum_tiempo_mediana_pct": 13.29,
+   "aum_tiempo_p90_pct": 115.03,
+   "aum_tiempo_s": 137.22,
+   "red_siniestros_pct": 48.26,
+   "red_exp_del_pct": -1.47,
+   "red_criticos1_pct": 87.77
+  },
+  {
+   "q": 0.05,
+   "pct_factible": 59.67,
+   "pct_rapida_cruza": 97.67,
+   "pct_cambia": 56.67,
+   "aum_tiempo_media_pct": 58.7,
+   "aum_tiempo_mediana_pct": 9.27,
+   "aum_tiempo_p90_pct": 141.81,
+   "aum_tiempo_s": 156.34,
+   "red_siniestros_pct": 34.66,
+   "red_exp_del_pct": -0.79,
+   "red_criticos1_pct": 43.1
+  },
+  {
+   "q": 0.1,
+   "pct_factible": 15.67,
+   "pct_rapida_cruza": 99.33,
+   "pct_cambia": 14.67,
+   "aum_tiempo_media_pct": 8.59,
+   "aum_tiempo_mediana_pct": 0.0,
+   "aum_tiempo_p90_pct": 28.76,
+   "aum_tiempo_s": 18.84,
+   "red_siniestros_pct": 6.65,
+   "red_exp_del_pct": 1.44,
+   "red_criticos1_pct": 4.98
+  }
+ ],
+ "jornada": [
+  {
+   "q": 0.0,
+   "min_rapida": 40.26,
+   "min_segura": 42.9,
+   "min_extra": 2.63,
+   "pct_extra": 6.54,
+   "criticos_rapida": 16.27,
+   "criticos_segura": 9.95,
+   "red_siniestros_pct": 25.35,
+   "red_exp_del_pct": 1.18,
+   "pct_sin_alternativa": 0.62
+  },
+  {
+   "q": 0.01,
+   "min_rapida": 40.26,
+   "min_segura": 47.97,
+   "min_extra": 7.71,
+   "pct_extra": 19.14,
+   "criticos_rapida": 16.27,
+   "criticos_segura": 3.85,
+   "red_siniestros_pct": 32.18,
+   "red_exp_del_pct": -0.87,
+   "pct_sin_alternativa": 1.35
+  },
+  {
+   "q": 0.02,
+   "min_rapida": 40.26,
+   "min_segura": 55.05,
+   "min_extra": 14.78,
+   "pct_extra": 36.72,
+   "criticos_rapida": 16.27,
+   "criticos_segura": 4.47,
+   "red_siniestros_pct": 37.88,
+   "red_exp_del_pct": -7.87,
+   "pct_sin_alternativa": 2.29
+  },
+  {
+   "q": 0.05,
+   "min_rapida": 40.26,
+   "min_segura": 58.73,
+   "min_extra": 18.47,
+   "pct_extra": 45.87,
+   "criticos_rapida": 16.27,
+   "criticos_segura": 9.22,
+   "red_siniestros_pct": 34.95,
+   "red_exp_del_pct": -5.12,
+   "pct_sin_alternativa": 16.77
+  },
+  {
+   "q": 0.1,
+   "min_rapida": 40.26,
+   "min_segura": 46.89,
+   "min_extra": 6.63,
+   "pct_extra": 16.46,
+   "criticos_rapida": 16.27,
+   "criticos_segura": 14.42,
+   "red_siniestros_pct": 15.65,
+   "red_exp_del_pct": 1.52,
+   "pct_sin_alternativa": 36.98
+  }
+ ],
+ "generado": "2026-12-13 00:32"
+}
