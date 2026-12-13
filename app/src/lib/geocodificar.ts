@@ -49,10 +49,16 @@ export async function buscar(texto: string, bbox: [number, number, number, numbe
   }
   const j = await nominatim<{ lon: string; lat: string; name?: string; address?: Dir }[]>(
     `https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=5&countrycodes=cl&bounded=1&accept-language=es&viewbox=${b[0]},${b[3]},${b[2]},${b[1]}&q=${encodeURIComponent(texto)}`);
-  return j.map((x) => {
+  const vistos = new Set<string>();
+  return j.flatMap((x) => {
     const a = x.address ?? {};
     const calle = calleDe(a);
-    return { nombre: x.name || calle || "Sin nombre", detalle: [x.name ? calle : "", comunaDe(a)].filter(Boolean).join(", "), pos: [+x.lon, +x.lat] as LonLat };
+    const nombre = x.name || calle || "Sin nombre";
+    const detalle = [nombre !== calle ? calle : "", comunaDe(a)].filter(Boolean).join(", ");
+    const k = nombre + "|" + detalle;
+    if (vistos.has(k)) return [];
+    vistos.add(k);
+    return [{ nombre, detalle, pos: [+x.lon, +x.lat] as LonLat }];
   });
 }
 

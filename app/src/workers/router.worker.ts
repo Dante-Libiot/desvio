@@ -29,7 +29,6 @@ let G: Grafo | null = null;
 let idxOSM: Map<number, number> | null = null; // id OSM -> índice de nodo
 let celda: Map<number, number[]> | null = null;
 const CELDA = 0.004;
-const UMBRAL_REF = 0.99; // tramos críticos de referencia (q = 1 %)
 let RADIO_ACCESO = 150; // m: entorno de la parada cuyo riesgo no se puede evitar
 
 function parsear(buf: ArrayBuffer): Grafo {
@@ -218,10 +217,11 @@ function ruta(o: number, z: number, q: number, suave = false): number[] | null {
   return arcos.reverse();
 }
 
-function medir(arcos: number[]): Metrics {
+/** Indicadores de una ruta. Los tramos críticos se cuentan con el umbral del nivel q. */
+function medir(arcos: number[], q: number): Metrics {
   const g = G!;
   let t = 0, l = 0, s = 0, d = 0, c = 0;
-  const ref = Math.floor(UMBRAL_REF * 65535);
+  const ref = Math.floor((1 - q) * 65535);
   for (const e of arcos) {
     t += g.t[e] / 10; l += g.len[e]; s += g.sin[e];
     d += (g.del[e] / 10) * (g.len[e] / 1000);
@@ -241,7 +241,7 @@ function arco(u: number, v: number): number {
  *  de ids OSM por tramo. Los nodos que no están en la red simplificada se
  *  omiten; si dos nodos seguidos no tienen arco directo se unen por el camino
  *  más rápido entre ellos. */
-function medirNodosOSM(tramos: number[][]): { m: Metrics; cobertura: number } {
+function medirNodosOSM(tramos: number[][], q: number): { m: Metrics; cobertura: number } {
   let total = cero(), vistos = 0, conocidos = 0;
   for (const ids of tramos) {
     const seq: number[] = [];
@@ -258,7 +258,7 @@ function medirNodosOSM(tramos: number[][]): { m: Metrics; cobertura: number } {
       if (e >= 0) arcos.push(e);
       else { const r = ruta(seq[i], seq[i + 1], 0); if (r) arcos.push(...r); }
     }
-    total = sumar(total, medir(arcos));
+    total = sumar(total, medir(arcos, q));
   }
   return { m: total, cobertura: vistos ? conocidos / vistos : 0 };
 }
@@ -299,13 +299,13 @@ function calcular(stops: LonLat[], q: number, qOpciones: number[]): RouteResult 
     const cr = ruta(o, z, 0);
     if (!cr) { sinRuta++; continue; }
     validos++;
-    rapida = sumar(rapida, medir(cr));
+    rapida = sumar(rapida, medir(cr, q));
     geomRapida.push(geometria(cr));
     for (const x of qs) {
       let cs = ruta(o, z, x);
       const acc = porQ.get(x)!;
       if (!cs) { cs = ruta(o, z, x, true) ?? cr; acc.sin++; }
-      acc.m = sumar(acc.m, medir(cs));
+      acc.m = sumar(acc.m, medir(cs, x));
       if (x === q) geomSegura.push(geometria(cs));
     }
   }
@@ -368,7 +368,7 @@ self.onmessage = async (ev: MessageEvent) => {
       self.postMessage({ id, ok: true, data: criticos(ev.data.q) });
     } else if (tipo === "referencia") {
       if (!idxOSM) throw new Error("Sin tabla de nodos OSM");
-      self.postMessage({ id, ok: true, data: medirNodosOSM(ev.data.tramos) });
+      self.postMessage({ id, ok: true, data: medirNodosOSM(ev.data.tramos, ev.data.q) });
     } else if (tipo === "ajustar") {
       const n = cercano(ev.data.pos[0], ev.data.pos[1]);
       if (n < 0) throw new Error(FUERA);

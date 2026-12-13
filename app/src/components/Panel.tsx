@@ -221,7 +221,7 @@ export function Comparacion({ res, ref_, refEstado }: { res: RouteResult; ref_: 
         {ref_ && <span><i style={{ background: "#7a3fc2" }} />Navegador</span>}
       </div>
       <p className="ayuda" style={{ marginTop: 10 }}>
-        Tramo crítico: cuadra dentro del 1 % del Gran Santiago con más siniestros o más robos. Las cuadras críticas a menos de 150 m de una parada se aceptan, porque la dirección de entrega no se puede cambiar. Exposición a robos: robos registrados por Carabineros en las cuadras que recorres, ponderados por la distancia.
+        Tramo crítico: cuadra dentro del {pct(res.q)} del Gran Santiago con más siniestros o más robos. Las cuadras críticas a menos de 150 m de una parada se aceptan, porque la dirección de entrega no se puede cambiar. Exposición a robos: robos registrados por Carabineros en las cuadras que recorres, ponderados por la distancia.
       </p>
       {res.sinAlternativa > 0 && (
         <p className="ayuda" style={{ marginTop: 10 }}>

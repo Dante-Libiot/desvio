@@ -5,7 +5,7 @@ import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { pct } from "../lib/format";
 import { nombreDe } from "../lib/geocodificar";
-import { cargarHexagonos, Router, rutaNavegador, type Referencia } from "../lib/router";
+import { cargarHexagonos, Router, rutaNavegador, type Referencia, type RutaOSRM } from "../lib/router";
 import { supabase } from "../lib/supabase";
 import type { Lugar, LonLat, Meta, RouteResult, Stop } from "../lib/types";
 import Cuenta, { type Recorrido } from "./Cuenta";
@@ -36,6 +36,7 @@ export default function DesvioApp() {
   const [verCriticos, setVerCriticos] = useState(true);
   const [verDelitos, setVerDelitos] = useState(false);
   const [verReferencia, setVerReferencia] = useState(true);
+  const [osrm, setOsrm] = useState<RutaOSRM | null>(null);
   const [ref, setRef] = useState<Referencia | null>(null);
   const [refEstado, setRefEstado] = useState<"" | "cargando" | "error">("");
   const [hayReferencia, setHayReferencia] = useState(false);
@@ -87,18 +88,28 @@ export default function DesvioApp() {
     }).catch((e) => { if (mio !== seq.current) return; setCalculando(false); setRes(null); setAviso(e.message); });
   }, [estado, stops, q, opciones]);
 
-  // Ruta de un navegador convencional (OSRM), medida con el mismo modelo
+  // Ruta de un navegador convencional (OSRM): se pide una vez por cada cambio de paradas
   useEffect(() => {
-    if (estado !== "listo" || !hayReferencia || stops.length < 2) { setRef(null); setRefEstado(""); return; }
+    if (estado !== "listo" || !hayReferencia || stops.length < 2) { setOsrm(null); setRefEstado(""); return; }
     let vigente = true;
-    setRefEstado("cargando");
+    setOsrm(null); setRefEstado("cargando");
     const t = setTimeout(() => {
-      rutaNavegador(router.current!, stops.map((s) => s.pos))
-        .then((r) => { if (vigente) { setRef(r); setRefEstado(""); } })
-        .catch(() => { if (vigente) { setRef(null); setRefEstado("error"); } });
+      rutaNavegador(stops.map((s) => s.pos))
+        .then((r) => { if (vigente) setOsrm(r); })
+        .catch(() => { if (vigente) setRefEstado("error"); });
     }, 500);
     return () => { vigente = false; clearTimeout(t); };
   }, [estado, hayReferencia, stops]);
+
+  // ...y se mide con el mismo modelo y el nivel de protección elegido
+  useEffect(() => {
+    if (!osrm) { setRef(null); return; }
+    let vigente = true;
+    router.current!.referencia(osrm.tramos, q)
+      .then(({ m }) => { if (vigente) { setRef({ ...osrm, m }); setRefEstado(""); } })
+      .catch(() => { if (vigente) { setRef(null); setRefEstado("error"); } });
+    return () => { vigente = false; };
+  }, [osrm, q]);
 
   // Sesión de Supabase
   useEffect(() => {

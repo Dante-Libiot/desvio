@@ -40,8 +40,8 @@ export class Router {
     return this.pedir<GeoJSON.FeatureCollection>({ tipo: "criticos", q });
   }
 
-  referencia(tramos: number[][]) {
-    return this.pedir<{ m: Metrics; cobertura: number }>({ tipo: "referencia", tramos });
+  referencia(tramos: number[][], q: number) {
+    return this.pedir<{ m: Metrics; cobertura: number }>({ tipo: "referencia", tramos, q });
   }
 
   ajustar(pos: LonLat) {
@@ -74,22 +74,29 @@ export async function cargarHexagonos(url: string): Promise<GeoJSON.FeatureColle
   return { type: "FeatureCollection", features };
 }
 
-export interface Referencia {
+export interface RutaOSRM {
   geom: LonLat[];
   segOSRM: number; // tiempo que estima el propio OSRM (s)
+  tramos: number[][]; // ids OSM de los nodos de cada tramo entre paradas
+}
+
+export interface Referencia extends RutaOSRM {
   m: Metrics; // la misma ruta medida con el modelo de Desvío
 }
 
-/** Ruta de un navegador convencional (OSRM, servidor público de demostración),
- *  medida con el modelo de Desvío. Una sola consulta para todas las paradas. */
-export async function rutaNavegador(router: Router, stops: LonLat[]): Promise<Referencia> {
+/** Ruta de un navegador convencional (OSRM, servidor público de demostración).
+ *  Una sola consulta para todas las paradas. */
+export async function rutaNavegador(stops: LonLat[]): Promise<RutaOSRM> {
   const coords = stops.map(([lo, la]) => `${lo.toFixed(6)},${la.toFixed(6)}`).join(";");
-  const r = await fetch(`https://router.project-osrm.org/route/v1/driving/${coords}?overview=full&geometries=geojson&annotations=nodes`);
+  const r = await fetch(`https://router.project-osrm.org/route/v1/driving/${coords}?overview=full&geometries=geojson&annotations=nodes`,
+    { signal: AbortSignal.timeout(15000) });
   if (!r.ok) throw new Error(`OSRM respondió ${r.status}`);
   const j = await r.json();
   if (j.code !== "Ok" || !j.routes?.length) throw new Error("OSRM no encontró ruta");
   const ruta = j.routes[0];
-  const tramos: number[][] = ruta.legs.map((l: { annotation?: { nodes?: number[] } }) => l.annotation?.nodes ?? []);
-  const { m } = await router.referencia(tramos);
-  return { geom: ruta.geometry.coordinates as LonLat[], segOSRM: ruta.duration, m };
+  return {
+    geom: ruta.geometry.coordinates as LonLat[],
+    segOSRM: ruta.duration,
+    tramos: ruta.legs.map((l: { annotation?: { nodes?: number[] } }) => l.annotation?.nodes ?? []),
+  };
 }
