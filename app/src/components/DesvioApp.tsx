@@ -4,6 +4,7 @@ import type { Session } from "@supabase/supabase-js";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { pct } from "../lib/format";
+import { enlaceDesvio, enlaceParadas, escribirCaso, leerCaso } from "../lib/enlaces";
 import { nombreDe } from "../lib/geocodificar";
 import { cargarHexagonos, Router, rutaNavegador, type Referencia, type RutaOSRM } from "../lib/router";
 import { supabase } from "../lib/supabase";
@@ -68,6 +69,32 @@ export default function DesvioApp() {
     cargarHexagonos("/data/hex.bin").then(setHex).catch(() => setHex(null));
     return () => r.terminar();
   }, []);
+
+  // Caso compartido en la dirección (#p=...&q=...): se lee una vez, cuando la red está lista
+  const casoLeido = useRef(false);
+  useEffect(() => {
+    if (estado !== "listo" || casoLeido.current) return;
+    const caso = leerCaso(location.hash);
+    if (caso.q !== null) {
+      const o = (meta?.q_opciones ?? Q_DEF).find((x) => Math.abs(x - caso.q!) < 1e-9);
+      if (o) setQ(o);
+    }
+    if (caso.paradas.length === 0) { casoLeido.current = true; return; }
+    (async () => {
+      const nuevos: Stop[] = [];
+      for (const pos of caso.paradas) {
+        try { nuevos.push({ id: Math.random().toString(36).slice(2), label: LETRAS[nuevos.length], pos: await router.current!.ajustar(pos) }); } catch { /* fuera del área */ }
+      }
+      setStops(nuevos);
+      setNombres(Object.fromEntries(nuevos.map((s) => [s.id, "Parada del enlace"])));
+      casoLeido.current = true;
+      nuevos.forEach(async (s) => { const nm = await nombreDe(s.pos); if (nm) setNombres((n) => ({ ...n, [s.id]: nm })); });
+    })();
+  }, [estado, meta]);
+
+  useEffect(() => {
+    if (casoLeido.current) escribirCaso(stops.map((s) => s.pos), q);
+  }, [stops, q]);
 
   // Tramos críticos del q elegido
   useEffect(() => {
@@ -213,6 +240,14 @@ export default function DesvioApp() {
     );
   }
 
+  const gmaps = useMemo(() => (res ? enlaceDesvio(res.geomSegura) : null), [res]);
+  const gcmp = useMemo(() => (res ? enlaceParadas(res.stops) : null), [res]);
+
+  async function copiarEnlace() {
+    try { await navigator.clipboard.writeText(location.href); setAviso("Enlace copiado: reproduce estas paradas y esta protección."); }
+    catch { setAviso("No se pudo copiar. Copia la dirección del navegador: ya incluye tus paradas."); }
+  }
+
   useEffect(() => {
     if (!aviso) return;
     const t = setTimeout(() => setAviso(""), 4000);
@@ -253,7 +288,18 @@ export default function DesvioApp() {
             <h2 id="t-resultado">Tu ruta <small>{calculando ? "Recalculando…" : `protección ${pct(q)}`}</small></h2>
             <Senal res={res} />
             <Comparacion res={res} ref_={verReferencia ? ref : null} refEstado={refEstado} />
-            {sesion && <button className="boton" style={{ marginTop: 12 }} onClick={guardarRecorrido}>Guardar recorrido</button>}
+            <div className="acciones">
+              {gmaps && <a className="boton primario" href={gmaps.url} target="_blank" rel="noopener noreferrer">Navegar el desvío en Google Maps</a>}
+              <button className="boton" onClick={copiarEnlace}>Copiar enlace</button>
+              {sesion && <button className="boton" onClick={guardarRecorrido}>Guardar recorrido</button>}
+            </div>
+            {gmaps && (
+              <p className="ayuda" style={{ marginTop: 8 }}>
+                {gmaps.truncado ? `Google Maps admite pocos puntos por enlace: se abren las primeras ${gmaps.paradasIncluidas} paradas. ` : ""}
+                Los puntos intermedios del desvío aparecen en Google Maps como paradas.{" "}
+                {gcmp && <a href={gcmp.url} target="_blank" rel="noopener noreferrer">Ver la ruta que calcula Google con tus paradas</a>}
+              </p>
+            )}
           </section>
         )}
 

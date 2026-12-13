@@ -11,7 +11,7 @@
   --papel: #ffffff;
   --asfalto: #20262b;
   --grafito: #5b6166;
-  --gris: #8a9094;
+  --gris: #6c7378;
   --linea: #d8dcd6;
   --informativa: #0f6e46;
   --informativa-osc: #0a5434;
@@ -67,8 +67,8 @@ button, input, select { font: inherit; color: inherit; }
 /* Secciones del panel */
 .seccion { padding: 14px 20px 16px; border-top: 1px solid var(--linea); }
 .seccion h2 { font-size: 15px; font-weight: 800; margin: 0 0 8px; display: flex; justify-content: space-between; align-items: baseline; }
-.seccion h2 small { font-weight: 400; color: var(--grafito); font-size: 13px; }
-.ayuda { color: var(--grafito); font-size: 13px; margin: 0 0 10px; }
+.seccion h2 small { font-weight: 600; color: #454b50; font-size: 13.5px; }
+.ayuda { color: #454b50; font-size: 14px; line-height: 1.4; margin: 0 0 10px; }
 
 /* Buscador */
 .buscador { position: relative; }
@@ -84,7 +84,7 @@ button, input, select { font: inherit; color: inherit; }
 }
 .sugerencias button { width: 100%; text-align: left; border: 0; background: none; padding: 8px 12px 6px; cursor: pointer; }
 .sugerencias button:hover, .sugerencias button:focus-visible { background: var(--informativa-clara); }
-.sugerencias small { display: block; color: var(--grafito); font-size: 12px; }
+.sugerencias small { display: block; color: #454b50; font-size: 13px; }
 
 .atajos { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .chip {
@@ -118,11 +118,11 @@ button, input, select { font: inherit; color: inherit; }
 }
 .nivel:last-child { border-right: 0; }
 .nivel strong { font-size: 15px; font-weight: 800; }
-.nivel span { font-size: 11.5px; color: var(--grafito); white-space: nowrap; }
+.nivel span { font-size: 12.5px; font-weight: 600; color: #454b50; white-space: nowrap; }
 .nivel[aria-pressed="true"] { background: var(--informativa); color: #fff; }
 .nivel[aria-pressed="true"] span { color: #d7ebe1; }
 .nivel:not([aria-pressed="true"]):hover { background: var(--informativa-clara); }
-.explica-q { font-size: 13px; color: var(--grafito); margin: 8px 0 0; }
+.explica-q { font-size: 14px; color: #454b50; margin: 8px 0 0; }
 
 /* La señal: el elemento memorable */
 .señal {
@@ -139,20 +139,20 @@ button, input, select { font: inherit; color: inherit; }
 
 /* Comparación */
 .tabla { width: 100%; border-collapse: collapse; font-size: 14px; }
-.tabla th { text-align: right; font-weight: 600; color: var(--grafito); font-size: 13px; padding: 0 0 6px; }
+.tabla th { text-align: right; font-weight: 600; color: #454b50; font-size: 13.5px; padding: 0 0 6px; }
 .tabla th:first-child { text-align: left; }
 .tabla td { padding: 7px 0 5px; border-top: 1px solid var(--linea); text-align: right; }
-.tabla td:first-child { text-align: left; color: var(--grafito); }
+.tabla td:first-child { text-align: left; color: #454b50; }
 .tabla .seg { color: var(--informativa); font-weight: 800; }
 .tabla .delta { color: var(--grafito); font-size: 13px; width: 64px; }
-.leyenda-rutas { display: flex; gap: 16px; font-size: 13px; color: var(--grafito); margin-top: 10px; }
+.leyenda-rutas { display: flex; gap: 16px; font-size: 14px; color: #454b50; margin-top: 10px; }
 .leyenda-rutas i { display: inline-block; width: 22px; height: 5px; border-radius: 3px; vertical-align: middle; margin-right: 6px; }
 
 .capas label { display: flex; align-items: center; gap: 10px; padding: 4px 0; font-size: 14px; cursor: pointer; }
 .capas input { width: 17px; height: 17px; accent-color: var(--informativa); }
 .muestra { width: 22px; height: 5px; border-radius: 3px; display: inline-block; }
 
-.pie { margin-top: auto; padding: 14px 20px 18px; border-top: 1px solid var(--linea); color: var(--grafito); font-size: 12px; }
+.pie { margin-top: auto; padding: 14px 20px 18px; border-top: 1px solid var(--linea); color: #454b50; font-size: 13px; }
 .pie p { margin: 0 0 4px; }
 
 /* Mapa: avisos y marcadores */
@@ -184,7 +184,7 @@ button, input, select { font: inherit; color: inherit; }
 .lista { list-style: none; padding: 0; margin: 0; }
 .lista li { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 0 6px; border-top: 1px solid var(--linea); font-size: 14px; }
 .lista li:first-child { border-top: 0; }
-.lista small { color: var(--grafito); display: block; font-size: 12px; }
+.lista small { color: #454b50; display: block; font-size: 13px; }
 .ok { color: var(--informativa); font-size: 14px; }
 .mal { color: var(--pare); font-size: 14px; }
 .guardar-inline { display: grid; grid-template-columns: 1fr auto auto; gap: 6px; margin: 4px 0 6px 40px; }
@@ -205,3 +205,6 @@ button, input, select { font: inherit; color: inherit; }
 .tabla.con-ref { font-size: 13px; }
 .tabla.con-ref .delta { width: 52px; }
 .leyenda-rutas { flex-wrap: wrap; }
+.acciones { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.acciones .boton { text-decoration: none; display: inline-block; }
+.ayuda a { color: var(--informativa-osc); }

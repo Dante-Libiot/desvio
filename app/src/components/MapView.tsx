@@ -95,7 +95,22 @@ export default function MapView(p: Props) {
     return () => { cancelado = true; m?.remove(); mapa.current = null; listo.current = false; };
   }, []);
 
+  /** El estilo claro de OpenFreeMap deja las calles casi blancas sobre blanco: se oscurecen un poco
+   *  para que se lean en pantallas de baja calidad y en capturas comprimidas. */
+  function reforzarBase(m: MLMap) {
+    const lineas: Record<string, string> = {
+      highway_minor: "#c4c7c3", highway_path: "#cfd2ce", highway_major_casing: "#b2b6b1",
+      highway_motorway_casing: "#a8ada7", highway_motorway_bridge_casing: "#a8ada7", tunnel_motorway_casing: "#bdc1bb",
+      railway: "#bfc3be", railway_transit: "#bfc3be", waterway: "#aebbc0",
+    };
+    for (const [id, color] of Object.entries(lineas)) if (m.getLayer(id)) m.setPaintProperty(id, "line-color", color);
+    for (const id of ["highway-name-minor", "highway-name-major", "highway-name-path"]) if (m.getLayer(id)) m.setPaintProperty(id, "text-color", "#4a4f54");
+    if (m.getLayer("water")) m.setPaintProperty("water", "fill-color", "#b9c8cf");
+    if (m.getLayer("park")) m.setPaintProperty("park", "fill-color", "#dbe5d6");
+  }
+
   function agregarCapas(m: MLMap) {
+    try { reforzarBase(m); } catch { /* el respaldo no tiene esas capas */ }
     // Las capas de riesgo van bajo los nombres de calles; las rutas, encima de todo.
     const etiquetas = m.getStyle().layers?.find((l) => l.type === "symbol")?.id;
     m.addSource("hex", { type: "geojson", data: vacio() });
