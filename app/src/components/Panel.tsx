@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { duracion, entero, extra, km, pct, reduccion } from "../lib/format";
+import type { Referencia } from "../lib/router";
 import type { Lugar, LonLat, RouteResult, Stop } from "../lib/types";
 
 /* ---------- Marca ---------- */
@@ -191,28 +192,35 @@ export function Senal({ res }: { res: RouteResult }) {
   );
 }
 
-export function Comparacion({ res }: { res: RouteResult }) {
-  const r = res.rapida, s = res.segura;
-  const filas: [string, string, string, string][] = [
-    ["Tiempo de manejo", duracion(r.tiempo), duracion(s.tiempo), reduccion(r.tiempo, s.tiempo)],
-    ["Distancia", km(r.largo), km(s.largo), reduccion(r.largo, s.largo)],
-    ["Tramos críticos", entero(r.criticos), entero(s.criticos), reduccion(r.criticos, s.criticos)],
-    ["Siniestros en la ruta", entero(r.siniestros), entero(s.siniestros), reduccion(r.siniestros, s.siniestros)],
-    ["Exposición a robos", entero(r.delitos), entero(s.delitos), reduccion(r.delitos, s.delitos)],
+export function Comparacion({ res, ref_, refEstado }: { res: RouteResult; ref_: Referencia | null; refEstado: "" | "cargando" | "error" }) {
+  const r = res.rapida, s = res.segura, n = ref_?.m;
+  const filas: [string, string | null, string, string, string][] = [
+    ["Tiempo", n ? duracion(n.tiempo) : null, duracion(r.tiempo), duracion(s.tiempo), reduccion(r.tiempo, s.tiempo)],
+    ["Distancia", n ? km(n.largo) : null, km(r.largo), km(s.largo), reduccion(r.largo, s.largo)],
+    ["Tramos críticos", n ? entero(n.criticos) : null, entero(r.criticos), entero(s.criticos), reduccion(r.criticos, s.criticos)],
+    ["Siniestros", n ? entero(n.siniestros) : null, entero(r.siniestros), entero(s.siniestros), reduccion(r.siniestros, s.siniestros)],
+    ["Exp. a robos", n ? entero(n.delitos) : null, entero(r.delitos), entero(s.delitos), reduccion(r.delitos, s.delitos)],
   ];
   return (
     <>
-      <table className="tabla">
-        <thead><tr><th scope="col"><span className="sr">Indicador</span></th><th scope="col">Rápida</th><th scope="col">Desvío</th><th scope="col">Cambio</th></tr></thead>
+      <table className={"tabla" + (n ? " con-ref" : "")}>
+        <thead><tr><th scope="col"><span className="sr">Indicador</span></th>{n && <th scope="col" className="ref">Navegador</th>}<th scope="col">Rápida</th><th scope="col">Desvío</th><th scope="col">Cambio</th></tr></thead>
         <tbody>
-          {filas.map(([n, a, b, d]) => (
-            <tr key={n}><td>{n}</td><td>{a}</td><td className="seg">{b}</td><td className="delta">{d}</td></tr>
+          {filas.map(([nom, nv, a, b, d]) => (
+            <tr key={nom}><td>{nom}</td>{n && <td className="ref">{nv}</td>}<td>{a}</td><td className="seg">{b}</td><td className="delta">{d}</td></tr>
           ))}
         </tbody>
       </table>
+      {ref_ && (
+        <p className="ayuda" style={{ marginTop: 8 }}>
+          Navegador: la ruta que sugiere un navegador convencional (OSRM, sobre OpenStreetMap), medida con el mismo modelo de tiempo y riesgo. El propio navegador estima {duracion(ref_.segOSRM)}.
+        </p>
+      )}
+      {refEstado === "error" && <p className="ayuda" style={{ marginTop: 8 }}>No se pudo obtener la ruta del navegador de referencia.</p>}
       <div className="leyenda-rutas">
         <span><i style={{ background: "repeating-linear-gradient(90deg,#5b6166 0 7px,transparent 7px 12px)" }} />Ruta rápida</span>
         <span><i style={{ background: "#0f6e46" }} />Ruta con desvío</span>
+        {ref_ && <span><i style={{ background: "#7a3fc2" }} />Navegador</span>}
       </div>
       <p className="ayuda" style={{ marginTop: 10 }}>
         Tramo crítico: cuadra dentro del 1 % del Gran Santiago con más siniestros o más robos. Las cuadras críticas a menos de 150 m de una parada se aceptan, porque la dirección de entrega no se puede cambiar. Exposición a robos: robos registrados por Carabineros en las cuadras que recorres, ponderados por la distancia.

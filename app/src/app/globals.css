@@ -201,3 +201,7 @@ button, input, select { font: inherit; color: inherit; }
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.tabla .ref { color: #7a3fc2; }
+.tabla.con-ref { font-size: 13px; }
+.tabla.con-ref .delta { width: 52px; }
+.leyenda-rutas { flex-wrap: wrap; }

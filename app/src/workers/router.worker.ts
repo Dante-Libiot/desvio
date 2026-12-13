@@ -26,6 +26,7 @@ interface Grafo {
 }
 
 let G: Grafo | null = null;
+let idxOSM: Map<number, number> | null = null; // id OSM -> índice de nodo
 let celda: Map<number, number[]> | null = null;
 const CELDA = 0.004;
 const UMBRAL_REF = 0.99; // tramos críticos de referencia (q = 1 %)
@@ -220,6 +221,39 @@ function medir(arcos: number[]): Metrics {
   return { tiempo: t, largo: l, siniestros: s, delitos: d, criticos: c };
 }
 
+function arco(u: number, v: number): number {
+  const g = G!;
+  let mejor = -1;
+  for (let e = g.off[u]; e < g.off[u + 1]; e++) if (g.dst[e] === v && (mejor < 0 || g.t[e] < g.t[mejor])) mejor = e;
+  return mejor;
+}
+
+/** Recorre con este modelo la ruta de un navegador externo, dada como lista
+ *  de ids OSM por tramo. Los nodos que no están en la red simplificada se
+ *  omiten; si dos nodos seguidos no tienen arco directo se unen por el camino
+ *  más rápido entre ellos. */
+function medirNodosOSM(tramos: number[][]): { m: Metrics; cobertura: number } {
+  let total = cero(), vistos = 0, conocidos = 0;
+  for (const ids of tramos) {
+    const seq: number[] = [];
+    for (const id of ids) {
+      vistos++;
+      const n = idxOSM!.get(id);
+      if (n === undefined) continue;
+      conocidos++;
+      if (seq[seq.length - 1] !== n) seq.push(n);
+    }
+    const arcos: number[] = [];
+    for (let i = 0; i + 1 < seq.length; i++) {
+      const e = arco(seq[i], seq[i + 1]);
+      if (e >= 0) arcos.push(e);
+      else { const r = ruta(seq[i], seq[i + 1], 0); if (r) arcos.push(...r); }
+    }
+    total = sumar(total, medir(arcos));
+  }
+  return { m: total, cobertura: vistos ? conocidos / vistos : 0 };
+}
+
 function sumar(a: Metrics, b: Metrics): Metrics {
   return { tiempo: a.tiempo + b.tiempo, largo: a.largo + b.largo, siniestros: a.siniestros + b.siniestros,
     delitos: a.delitos + b.delitos, criticos: a.criticos + b.criticos };
@@ -301,11 +335,26 @@ self.onmessage = async (ev: MessageEvent) => {
       if (typeof ev.data.radio === "number") RADIO_ACCESO = ev.data.radio;
       celda = indexar(G);
       prepararBuffers(G.N);
-      self.postMessage({ id, ok: true, data: { N: G.N, E: G.E } });
+      if (ev.data.urlNodos) {
+        try {
+          const rn = await fetch(ev.data.urlNodos);
+          if (rn.ok) {
+            const bn = await rn.arrayBuffer();
+            const n = new DataView(bn).getUint32(4, true);
+            const ids = new Float64Array(bn.slice(8, 8 + n * 8));
+            idxOSM = new Map();
+            for (let i = 0; i < n; i++) idxOSM.set(ids[i], i);
+          }
+        } catch { idxOSM = null; }
+      }
+      self.postMessage({ id, ok: true, data: { N: G.N, E: G.E, referencia: !!idxOSM } });
     } else if (tipo === "ruta") {
       self.postMessage({ id, ok: true, data: calcular(ev.data.stops, ev.data.q, ev.data.qOpciones) });
     } else if (tipo === "criticos") {
       self.postMessage({ id, ok: true, data: criticos(ev.data.q) });
+    } else if (tipo === "referencia") {
+      if (!idxOSM) throw new Error("Sin tabla de nodos OSM");
+      self.postMessage({ id, ok: true, data: medirNodosOSM(ev.data.tramos) });
     } else if (tipo === "ajustar") {
       const n = cercano(ev.data.pos[0], ev.data.pos[1]);
       self.postMessage({ id, ok: true, data: [G!.lon[n], G!.lat[n]] });

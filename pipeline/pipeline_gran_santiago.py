@@ -680,6 +680,11 @@ def exportar_web(r, t, capas, meta_stop, res, resj, demo=False):
         f.write(np.clip(np.round(r.delito[orden] * 10), 0, 65535).astype("<u2").tobytes())
         f.write(np.clip(np.round(r.L[orden]), 0, 65535).astype("<u2").tobytes())
         f.write(ng.tobytes()); f.write(inter.astype("<f4").tobytes())
+    # Identificador OSM de cada nodo (float64, exacto hasta 2^53), en el mismo orden que grafo.bin:
+    # permite recorrer con este modelo la ruta de un navegador externo (OSRM).
+    with open(os.path.join(WEB, "nodos.bin"), "wb") as f:
+        f.write(b"NOD1"); f.write(struct.pack("<I", r.N))
+        f.write(np.asarray(r.osmid, dtype="<f8").tobytes())
     # Hexágonos para el mapa de calor: lon, lat (float32), vi, fu, hurto (uint16)
     claves = {}
     for j, k in enumerate(["EVE_ROB_VI", "EVE_ROB_FU", "EVE_HURTO"]):

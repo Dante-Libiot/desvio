@@ -4,7 +4,7 @@ import type { Session } from "@supabase/supabase-js";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { pct } from "../lib/format";
-import { cargarHexagonos, Router } from "../lib/router";
+import { cargarHexagonos, Router, rutaNavegador, type Referencia } from "../lib/router";
 import { supabase } from "../lib/supabase";
 import type { Lugar, LonLat, Meta, RouteResult, Stop } from "../lib/types";
 import Cuenta, { type Recorrido } from "./Cuenta";
@@ -44,6 +44,10 @@ export default function DesvioApp() {
   const [hex, setHex] = useState<GeoJSON.FeatureCollection | null>(null);
   const [verCriticos, setVerCriticos] = useState(true);
   const [verDelitos, setVerDelitos] = useState(false);
+  const [verReferencia, setVerReferencia] = useState(true);
+  const [ref, setRef] = useState<Referencia | null>(null);
+  const [refEstado, setRefEstado] = useState<"" | "cargando" | "error">("");
+  const [hayReferencia, setHayReferencia] = useState(false);
   const [sesion, setSesion] = useState<Session | null>(null);
   const [cuentaAbierta, setCuentaAbierta] = useState(false);
   const [lugares, setLugares] = useState<Lugar[]>([]);
@@ -61,7 +65,8 @@ export default function DesvioApp() {
       try {
         const m: Meta = await (await fetch("/data/meta.json")).json();
         setMeta(m);
-        await r.init("/data/grafo.bin", m.radio_acceso);
+        const info = await r.init("/data/grafo.bin", m.radio_acceso, "/data/nodos.bin");
+        setHayReferencia(info.referencia);
         setEstado("listo");
       } catch (e) {
         setEstado("error");
@@ -88,6 +93,19 @@ export default function DesvioApp() {
       if (mio === seq.current) { setRes(r); setCalculando(false); }
     }).catch((e) => { setCalculando(false); setAviso(e.message); });
   }, [estado, stops, q, opciones]);
+
+  // Ruta de un navegador convencional (OSRM), medida con el mismo modelo
+  useEffect(() => {
+    if (estado !== "listo" || !hayReferencia || stops.length < 2) { setRef(null); setRefEstado(""); return; }
+    let vigente = true;
+    setRefEstado("cargando");
+    const t = setTimeout(() => {
+      rutaNavegador(router.current!, stops.map((s) => s.pos))
+        .then((r) => { if (vigente) { setRef(r); setRefEstado(""); } })
+        .catch(() => { if (vigente) { setRef(null); setRefEstado("error"); } });
+    }, 500);
+    return () => { vigente = false; clearTimeout(t); };
+  }, [estado, hayReferencia, stops]);
 
   // Sesión de Supabase
   useEffect(() => {
@@ -225,7 +243,7 @@ export default function DesvioApp() {
           <section className="seccion" aria-labelledby="t-resultado" aria-busy={calculando}>
             <h2 id="t-resultado">Tu ruta <small>{calculando ? "Recalculando…" : `protección ${pct(q)}`}</small></h2>
             <Senal res={res} />
-            <Comparacion res={res} />
+            <Comparacion res={res} ref_={verReferencia ? ref : null} refEstado={refEstado} />
             {sesion && <button className="boton" style={{ marginTop: 12 }} onClick={guardarRecorrido}>Guardar recorrido</button>}
           </section>
         )}
@@ -234,6 +252,8 @@ export default function DesvioApp() {
           <h2 id="t-capas">En el mapa</h2>
           <label><input type="checkbox" checked={verCriticos} onChange={(e) => setVerCriticos(e.target.checked)} />
             Cuadras críticas <span className="muestra" style={{ background: "#e3a008" }} /> siniestros <span className="muestra" style={{ background: "#b3261e" }} /> delitos</label>
+          <label><input type="checkbox" checked={verReferencia} onChange={(e) => setVerReferencia(e.target.checked)} disabled={!hayReferencia} />
+            Ruta de un navegador convencional <span className="muestra" style={{ background: "#7a3fc2" }} /></label>
           <label><input type="checkbox" checked={verDelitos} onChange={(e) => setVerDelitos(e.target.checked)} disabled={!hex} />
             Robos registrados por Carabineros (últimos 12 meses)</label>
         </section>
@@ -245,7 +265,7 @@ export default function DesvioApp() {
       </section>
 
       <section className="mapa" aria-label="Mapa">
-        <MapView bbox={meta?.bbox ?? null} stops={stops} casa={casa} geomRapida={res?.geomRapida ?? []} geomSegura={res?.geomSegura ?? []}
+        <MapView bbox={meta?.bbox ?? null} stops={stops} casa={casa} geomRapida={res?.geomRapida ?? []} geomSegura={res?.geomSegura ?? []} geomReferencia={verReferencia && ref ? [ref.geom] : []}
           criticos={criticos} hexagonos={hex} verCriticos={verCriticos} verDelitos={verDelitos} onClick={agregar} onMover={mover} />
         {estado === "cargando" && (
           <div className="aviso-mapa cargando" role="status"><span>Cargando la red vial del Gran Santiago</span><span className="barra" /></div>

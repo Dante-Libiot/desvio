@@ -6,6 +6,7 @@ import type { LonLat, Stop } from "../lib/types";
 
 const COLOR = {
   rapida: "#5b6166",
+  referencia: "#7a3fc2",
   segura: "#0f6e46",
   vial: "#e3a008",
   delito: "#b3261e",
@@ -47,6 +48,7 @@ interface Props {
   casa: LonLat | null;
   geomRapida: LonLat[][];
   geomSegura: LonLat[][];
+  geomReferencia: LonLat[][];
   criticos: GeoJSON.FeatureCollection | null;
   hexagonos: GeoJSON.FeatureCollection | null;
   verCriticos: boolean;
@@ -119,6 +121,9 @@ export default function MapView(p: Props) {
         "line-width": ["interpolate", ["linear"], ["zoom"], 10, 1.4, 15, 4.5],
         "line-opacity": 0.85,
       } }, etiquetas);
+    m.addSource("referencia", { type: "geojson", data: vacio() });
+    m.addLayer({ id: "referencia", type: "line", source: "referencia", layout: { "line-cap": "round", "line-join": "round" },
+      paint: { "line-color": COLOR.referencia, "line-width": ["interpolate", ["linear"], ["zoom"], 10, 3, 16, 7], "line-opacity": 0.85 } });
     m.addSource("rapida", { type: "geojson", data: vacio() });
     m.addSource("segura", { type: "geojson", data: vacio() });
     m.addLayer({ id: "rapida-borde", type: "line", source: "rapida", layout: { "line-cap": "round", "line-join": "round" },
@@ -137,13 +142,14 @@ export default function MapView(p: Props) {
     const q = props.current;
     (m.getSource("rapida") as GeoJSONSource).setData(lineas(q.geomRapida));
     (m.getSource("segura") as GeoJSONSource).setData(lineas(q.geomSegura));
+    (m.getSource("referencia") as GeoJSONSource).setData(lineas(q.geomReferencia));
     (m.getSource("criticos") as GeoJSONSource).setData(q.criticos ?? vacio());
     (m.getSource("hex") as GeoJSONSource).setData(q.hexagonos ?? vacio());
     m.setLayoutProperty("criticos", "visibility", q.verCriticos ? "visible" : "none");
     for (const id of ["hex-calor", "hex-puntos"]) m.setLayoutProperty(id, "visibility", q.verDelitos ? "visible" : "none");
   }
 
-  useEffect(sincronizar, [p.geomRapida, p.geomSegura, p.criticos, p.hexagonos, p.verCriticos, p.verDelitos]);
+  useEffect(sincronizar, [p.geomRapida, p.geomSegura, p.geomReferencia, p.criticos, p.hexagonos, p.verCriticos, p.verDelitos]);
 
   // Marcadores de paradas (arrastrables)
   function dibujarMarcadores() {
