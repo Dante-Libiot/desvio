@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { duracion, entero, extra, km, pct, reduccion } from "../lib/format";
 import type { Referencia } from "../lib/router";
+import { buscar, type Sugerencia } from "../lib/geocodificar";
 import type { Lugar, LonLat, RouteResult, Stop } from "../lib/types";
 
 /* ---------- Marca ---------- */
@@ -21,30 +22,26 @@ export function Marca() {
 }
 
 /* ---------- Buscador de direcciones (Photon, OpenStreetMap) ---------- */
-interface Sugerencia { nombre: string; detalle: string; pos: LonLat }
 
 export function Buscador({ bbox, onElegir }: { bbox: [number, number, number, number] | null; onElegir: (pos: LonLat, nombre: string) => void }) {
   const [texto, setTexto] = useState("");
   const [res, setRes] = useState<Sugerencia[]>([]);
   const [error, setError] = useState(false);
   const t = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const pedido = useRef(0);
+  const [vacio, setVacio] = useState(false);
 
   useEffect(() => {
     clearTimeout(t.current);
-    if (texto.trim().length < 3) { setRes([]); return; }
+    if (texto.trim().length < 3) { pedido.current++; setRes([]); setVacio(false); setError(false); return; }
+    const mio = ++pedido.current;
     t.current = setTimeout(async () => {
       try {
-        const b = bbox ?? [-70.87, -33.66, -70.45, -33.29];
-        const r = await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(texto)}&limit=5&bbox=${b.join(",")}`);
-        const j = await r.json();
-        setError(false);
-        setRes((j.features ?? []).map((f: { properties: Record<string, string>; geometry: { coordinates: LonLat } }) => {
-          const pr = f.properties;
-          const calle = [pr.street, pr.housenumber].filter(Boolean).join(" ");
-          return { nombre: pr.name ?? calle ?? "Sin nombre", detalle: [pr.name ? calle : "", pr.district, pr.city].filter(Boolean).join(", "), pos: f.geometry.coordinates };
-        }));
-      } catch { setError(true); setRes([]); }
-    }, 300);
+        const l = await buscar(texto.trim(), bbox);
+        if (mio !== pedido.current) return;
+        setError(false); setRes(l); setVacio(l.length === 0);
+      } catch { if (mio === pedido.current) { setError(true); setRes([]); } }
+    }, 450);
   }, [texto, bbox]);
 
   return (
@@ -52,11 +49,12 @@ export function Buscador({ bbox, onElegir }: { bbox: [number, number, number, nu
       <label htmlFor="buscar" className="ayuda" style={{ display: "block" }}>Busca una dirección o haz clic en el mapa para agregar una parada.</label>
       <input id="buscar" value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="Ej.: Plaza Yungay" autoComplete="off" />
       {error && <p className="mal" style={{ marginTop: 6 }}>No se pudo buscar la dirección. Marca la parada en el mapa.</p>}
+      {vacio && !error && <p className="ayuda" style={{ marginTop: 6 }}>No encontramos esa dirección en el Gran Santiago. Prueba con calle y comuna, o márcala en el mapa.</p>}
       {res.length > 0 && (
         <ul className="sugerencias">
           {res.map((s, i) => (
             <li key={i}>
-              <button onClick={() => { onElegir(s.pos, s.nombre); setTexto(""); setRes([]); }}>
+              <button onClick={() => { onElegir(s.pos, s.nombre); pedido.current++; setTexto(""); setRes([]); setVacio(false); }}>
                 {s.nombre}<small>{s.detalle}</small>
               </button>
             </li>

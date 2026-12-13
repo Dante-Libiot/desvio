@@ -4,6 +4,7 @@ import type { Session } from "@supabase/supabase-js";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { pct } from "../lib/format";
+import { nombreDe } from "../lib/geocodificar";
 import { cargarHexagonos, Router, rutaNavegador, type Referencia } from "../lib/router";
 import { supabase } from "../lib/supabase";
 import type { Lugar, LonLat, Meta, RouteResult, Stop } from "../lib/types";
@@ -15,18 +16,6 @@ const MapView = dynamic(() => import("./MapView"), { ssr: false });
 const LETRAS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 const MAX_PARADAS = 26;
 const Q_DEF = [0.005, 0.01, 0.02, 0.05, 0.1];
-
-async function nombreDe([lon, lat]: LonLat): Promise<string | null> {
-  try {
-    const r = await fetch(`https://photon.komoot.io/reverse?lon=${lon}&lat=${lat}&limit=1`);
-    const p = (await r.json()).features?.[0]?.properties;
-    if (!p) return null;
-    const calle = [p.street, p.housenumber].filter(Boolean).join(" ");
-    return [calle || p.name, p.district || p.city].filter(Boolean).join(", ") || null;
-  } catch {
-    return null;
-  }
-}
 
 const mes = (f: string) => new Date(f.slice(0, 10) + "T12:00:00").toLocaleDateString("es-CL", { month: "long", year: "numeric" });
 
