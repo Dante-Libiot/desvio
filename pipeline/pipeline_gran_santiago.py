@@ -56,6 +56,7 @@ MUESTREO = 25                                # m entre puntos al promediar hexá
 HORA_INI, HORA_FIN = 8, 21                   # jornada: 8:00 <= hora < 21:00
 SNAP = 25                                    # m, distancia máxima siniestro -> tramo
 RADIO_ACCESO = 150                           # m: entorno de la parada cuyo riesgo no se puede evitar (Supuesto 3)
+PENALIDAD = 1e6                              # s por arco crítico en el respaldo (mínimo de arcos críticos, luego tiempo)
 VEL_DEFECTO = 30                             # km/h si OSM no trae velocidad para ese tipo de vía
 # Tiempo realista (sin congestión):
 FACTOR_VEL = 0.80                            # velocidad efectiva = 80 % de la máxima (CiDS UDP, Plaza Baquedano 2026)
@@ -447,7 +448,7 @@ class Red:
         dy = (self.y - self.y[n]) * 110540
         return dx * dx + dy * dy <= RADIO_ACCESO ** 2
 
-    def ruta(self, o, z, q):
+    def ruta(self, o, z, q, suave=False):
         """Índices de arcos de la ruta de menor tiempo sin arcos críticos,
         salvo los que salen del entorno del origen o llegan al entorno del
         destino (RADIO_ACCESO). q = 0 -> ruta rápida."""
@@ -459,7 +460,13 @@ class Red:
             mask = (self.I <= 1 - q) | cerca_o[self.U] | cerca_z[self.V]
         else:
             mask = np.ones(self.E, bool)
-        M = csr_matrix((self.T[mask], (self.U[mask], self.V[mask])), shape=(self.N, self.N))
+        if suave:
+            # Respaldo cuando no hay ruta sin arcos críticos: cada arco crítico cuesta
+            # PENALIDAD, de modo que se minimiza primero su número y luego el tiempo.
+            M = csr_matrix((self.T + PENALIDAD * (~mask), (self.U, self.V)), shape=(self.N, self.N))
+            mask = np.ones(self.E, bool)
+        else:
+            M = csr_matrix((self.T[mask], (self.U[mask], self.V[mask])), shape=(self.N, self.N))
         dist, pred = dijkstra(M, indices=o, return_predecessors=True)
         if not np.isfinite(dist[z]):
             return None
@@ -495,8 +502,8 @@ def pares_od(r, n):
 
 
 def evaluar(r):
-    """Mismos pares para todos los q. Si no hay ruta sin tramos críticos,
-    el repartidor recibe la ruta rápida (columna factible = False)."""
+    """Mismos pares para todos los q. Si no hay ruta sin tramos críticos, el
+    repartidor recibe la de menos tramos críticos (columna factible = False)."""
     filas = []
     for i, (o, z) in enumerate(pares_od(r, N_PARES)):
         base = r.ruta(o, z, 0)
@@ -507,7 +514,7 @@ def evaluar(r):
         for q in Q_SENS:
             c = r.ruta(o, z, q)
             fact = c is not None
-            c = c if fact else base
+            c = c if fact else r.ruta(o, z, q, suave=True)
             m = r.medir(c, q)
             filas.append({"par": i, "q": q, "factible": fact, "cambia": c != base, **m,
                           "criticos_rapida_q": r.medir(base, q)["criticos"]})
@@ -565,7 +572,7 @@ def jornadas(r):
             for q in tot:
                 cs = cr if q == 0 else r.ruta(o, z, q)
                 if cs is None:
-                    cs = cr; tot[q]["sin_alt"] += 1
+                    cs = r.ruta(o, z, q, suave=True); tot[q]["sin_alt"] += 1
                 m = r.medir(cs)
                 for v in ("tiempo_s", "siniestros", "exp_del", "criticos_1pct"):
                     tot[q][v] += m[v]

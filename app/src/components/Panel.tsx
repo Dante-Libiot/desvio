@@ -121,7 +121,7 @@ export function Proteccion({ opciones, q, onQ, res }: { opciones: number[]; q: n
         {opciones.map((x) => {
           const r = porQ.get(x);
           const sub = r && res
-            ? (r.sinAlternativa > 0 && r.metrics.tiempo - res.rapida.tiempo < 1 ? "sin ruta" : extra(r.metrics.tiempo - res.rapida.tiempo))
+            ? (r.sinAlternativa > 0 ? "parcial" : extra(r.metrics.tiempo - res.rapida.tiempo))
             : x === 0.01 ? "sugerido" : " ";
           return (
             <button key={x} className="nivel" aria-pressed={x === q} onClick={() => onQ(x)}>
@@ -180,7 +180,7 @@ export function Senal({ res }: { res: RouteResult }) {
         <span className="cifra">{extra(dt)}</span>
         <span className="texto">
           {sinRuta
-            ? "No hay alternativa sin tramos críticos: se usa la ruta rápida."
+            ? "No hay ruta sin tramos críticos con este nivel: se usa la que pasa por menos."
             : peor
               ? `Evita ${evitados} ${evitados === 1 ? "tramo crítico" : "tramos críticos"}, pero el desvío es tan largo que suma más riesgo en total. Prueba una protección menor.`
               : `para evitar ${evitados} ${evitados === 1 ? "tramo crítico" : "tramos críticos"}`}
@@ -219,7 +219,7 @@ export function Comparacion({ res }: { res: RouteResult }) {
       </p>
       {res.sinAlternativa > 0 && (
         <p className="ayuda" style={{ marginTop: 10 }}>
-          En {res.sinAlternativa} {res.sinAlternativa === 1 ? "tramo" : "tramos"} entre paradas no hay forma de llegar sin pasar por cuadras críticas; ahí se usa la ruta rápida.
+          Con este nivel, en {res.sinAlternativa} {res.sinAlternativa === 1 ? "tramo" : "tramos"} entre paradas no hay forma de llegar sin pasar por cuadras críticas; ahí se usa la ruta que pasa por menos. Los niveles marcados como "parcial" no protegen todos los tramos.
         </p>
       )}
     </>

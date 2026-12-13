@@ -169,8 +169,12 @@ function pop(): number {
   return top;
 }
 
-/** Arcos de la ruta de menor tiempo de o a z, o null si no existe. */
-function ruta(o: number, z: number, q: number): number[] | null {
+const PENALIDAD = 1e7; // decisegundos por arco crítico en el respaldo
+
+/** Arcos de la ruta de menor tiempo de o a z sin arcos críticos, o null si no existe.
+ *  Con suave = true los arcos críticos se permiten con una penalidad muy alta:
+ *  se minimiza primero cuántos se usan y luego el tiempo. */
+function ruta(o: number, z: number, q: number, suave = false): number[] | null {
   const g = G!;
   const lim = q > 0 ? Math.floor((1 - q) * 65535) : 65535;
   marca++;
@@ -188,8 +192,9 @@ function ruta(o: number, z: number, q: number): number[] | null {
     const du = dist[u];
     for (let e = g.off[u]; e < g.off[u + 1]; e++) {
       const v = g.dst[e];
-      if (q > 0 && g.riesgo[e] > lim && entO[u] !== marca && entZ[v] !== marca) continue;
-      const nd = du + g.t[e];
+      const critico = q > 0 && g.riesgo[e] > lim && entO[u] !== marca && entZ[v] !== marca;
+      if (critico && !suave) continue;
+      const nd = du + g.t[e] + (critico ? PENALIDAD : 0);
       if (sello[v] !== marca || nd < dist[v]) {
         sello[v] = marca; dist[v] = nd; prevE[v] = e;
         push(v, nd);
@@ -253,7 +258,7 @@ function calcular(stops: LonLat[], q: number, qOpciones: number[]): RouteResult 
     for (const x of qs) {
       let cs = ruta(o, z, x);
       const acc = porQ.get(x)!;
-      if (!cs) { cs = cr; acc.sin++; }
+      if (!cs) { cs = ruta(o, z, x, true) ?? cr; acc.sin++; }
       acc.m = sumar(acc.m, medir(cs));
       if (x === q) geomSegura.push(geometria(cs));
     }
