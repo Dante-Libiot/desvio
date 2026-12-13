@@ -84,6 +84,9 @@ export default function MapView(p: Props) {
         sincronizar();
         dibujarMarcadores();
       });
+      // Los créditos parten cerrados (botón ⓘ) para no tapar el mapa en pantallas chicas.
+      const cerrarCreditos = () => div.current?.querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show");
+      mapaLocal.once("idle", cerrarCreditos);
       mapaLocal.on("click", (e) => props.current.onClick([e.lngLat.lng, e.lngLat.lat]));
       mapaLocal.getCanvas().style.cursor = "crosshair";
       mapa.current = mapaLocal;
