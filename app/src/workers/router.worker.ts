@@ -178,11 +178,11 @@ function pop(): number {
   return top;
 }
 
-const PENALIDAD = 1e7; // decisegundos por arco crítico en el respaldo
+const PENALIDAD = 1200; // decisegundos (2 min) que "cuesta" cada arco crítico en el respaldo
 
 /** Arcos de la ruta de menor tiempo de o a z sin arcos críticos, o null si no existe.
- *  Con suave = true los arcos críticos se permiten con una penalidad muy alta:
- *  se minimiza primero cuántos se usan y luego el tiempo. */
+ *  Con suave = true los arcos críticos se permiten, pero cada uno suma
+ *  PENALIDAD al costo: se evita solo si el rodeo cuesta menos de 2 minutos. */
 function ruta(o: number, z: number, q: number, suave = false): number[] | null {
   const g = G!;
   const lim = q > 0 ? Math.floor((1 - q) * 65535) : 65535;

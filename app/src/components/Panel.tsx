@@ -171,7 +171,10 @@ export function Senal({ res }: { res: RouteResult }) {
   }
   const sinRuta = res.sinAlternativa > 0 && evitados <= 0;
   // El desvío evita las cuadras críticas, pero si es muy largo puede sumar más riesgo total.
-  const peor = !sinRuta && (res.segura.delitos > res.rapida.delitos * 1.05 || res.segura.siniestros > res.rapida.siniestros * 1.05);
+  const sube = (a: number, b: number) => (a > 0 && b > a * 1.05 ? Math.round((b / a - 1) * 100) : 0);
+  const subeSin = sube(res.rapida.siniestros, res.segura.siniestros), subeRob = sube(res.rapida.delitos, res.segura.delitos);
+  const cuales = [subeSin && `más siniestros (+${subeSin} %)`, subeRob && `más exposición a robos (+${subeRob} %)`].filter(Boolean).join(" y ");
+  const peor = !sinRuta && cuales !== "";
   const aviso = sinRuta || peor;
   return (
     <div className={"señal" + (aviso ? " aviso" : "")} role="status">
@@ -181,7 +184,7 @@ export function Senal({ res }: { res: RouteResult }) {
           {sinRuta
             ? "No hay ruta sin tramos críticos con este nivel: se usa la que pasa por menos."
             : peor
-              ? `Evita ${evitados} ${evitados === 1 ? "tramo crítico" : "tramos críticos"}, pero el desvío es tan largo que suma más riesgo en total. Prueba una protección menor.`
+              ? `Evita ${evitados} ${evitados === 1 ? "tramo crítico" : "tramos críticos"}, pero el desvío suma ${cuales}. Prueba otra protección.`
               : `para evitar ${evitados} ${evitados === 1 ? "tramo crítico" : "tramos críticos"}`}
         </span>
         <FlechaDesvio />
