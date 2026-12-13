@@ -121,15 +121,15 @@ export default function MapView(p: Props) {
         "line-width": ["interpolate", ["linear"], ["zoom"], 10, 1.4, 15, 4.5],
         "line-opacity": 0.85,
       } }, etiquetas);
-    m.addSource("referencia", { type: "geojson", data: vacio() });
-    m.addLayer({ id: "referencia", type: "line", source: "referencia", layout: { "line-cap": "round", "line-join": "round" },
-      paint: { "line-color": COLOR.referencia, "line-width": ["interpolate", ["linear"], ["zoom"], 10, 3, 16, 7], "line-opacity": 0.85 } });
     m.addSource("rapida", { type: "geojson", data: vacio() });
     m.addSource("segura", { type: "geojson", data: vacio() });
     m.addLayer({ id: "rapida-borde", type: "line", source: "rapida", layout: { "line-cap": "round", "line-join": "round" },
       paint: { "line-color": "#fff", "line-width": ["interpolate", ["linear"], ["zoom"], 10, 6, 16, 13] } });
     m.addLayer({ id: "rapida", type: "line", source: "rapida", layout: { "line-cap": "round", "line-join": "round" },
       paint: { "line-color": COLOR.rapida, "line-width": ["interpolate", ["linear"], ["zoom"], 10, 3.5, 16, 8], "line-dasharray": [1.4, 1.1] } });
+    m.addSource("referencia", { type: "geojson", data: vacio() });
+    m.addLayer({ id: "referencia", type: "line", source: "referencia", layout: { "line-cap": "round", "line-join": "round" },
+      paint: { "line-color": COLOR.referencia, "line-width": ["interpolate", ["linear"], ["zoom"], 10, 2.5, 16, 5], "line-opacity": 0.9 } });
     m.addLayer({ id: "segura-borde", type: "line", source: "segura", layout: { "line-cap": "round", "line-join": "round" },
       paint: { "line-color": "#fff", "line-width": ["interpolate", ["linear"], ["zoom"], 10, 7, 16, 14] } });
     m.addLayer({ id: "segura", type: "line", source: "segura", layout: { "line-cap": "round", "line-join": "round" },
