@@ -240,7 +240,7 @@ export default function DesvioApp() {
 
         <footer className="pie">
           <p>Siniestros de tránsito: CONASET {meta?.conaset.periodo ?? "2020–2025"}, entre las {meta?.conaset.jornada[0] ?? 8} y las {meta?.conaset.jornada[1] ?? 21} h. Robos con violencia y con fuerza: STOP Carabineros, {meta ? `${mes(meta.stop.desde)} a ${mes(meta.stop.hasta)}` : "últimos 12 meses"}. Red vial: OpenStreetMap.</p>
-          <p>Tiempos a flujo libre, sin congestión. Proyecto de Grafos y Algoritmos, Universidad Diego Portales.</p>
+          <p>Tiempos sin congestión: 80 % de la velocidad máxima de cada calle y 22,5 s por semáforo. En hora punta pueden ser cerca de un 50 % mayores. Proyecto de Grafos y Algoritmos, Universidad Diego Portales.</p>
         </footer>
       </section>
 

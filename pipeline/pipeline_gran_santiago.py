@@ -57,6 +57,13 @@ HORA_INI, HORA_FIN = 8, 21                   # jornada: 8:00 <= hora < 21:00
 SNAP = 25                                    # m, distancia máxima siniestro -> tramo
 RADIO_ACCESO = 150                           # m: entorno de la parada cuyo riesgo no se puede evitar (Supuesto 3)
 VEL_DEFECTO = 30                             # km/h si OSM no trae velocidad para ese tipo de vía
+# Tiempo realista (sin congestión):
+FACTOR_VEL = 0.80                            # velocidad efectiva = 80 % de la máxima (CiDS UDP, Plaza Baquedano 2026)
+CICLO, ROJO, SATURACION = 90, 45, 0.5        # s, s, grado de saturación típico de un semáforo urbano
+DEMORA_SEMAFORO = ROJO ** 2 / (2 * CICLO * (1 - SATURACION))   # demora uniforme de Webster = 22,5 s
+TRAMO_APROX = 40                             # m finales del arco donde se busca el semáforo (aproximación)
+DIST_SEMAFORO = 15                           # m: distancia máxima del semáforo al arco
+CONGESTION_PUNTA = 1.524                     # tiempo en punta / tiempo sin congestión (TomTom Traffic Index 2025)
 Q_BASE = 0.01
 Q_SENS = [0.005, 0.01, 0.02, 0.05, 0.10]
 N_PARES = 300                                # pares origen-destino de la evaluación
@@ -187,6 +194,59 @@ def cargar_grafo():
     with open(pk, "wb") as f:
         pickle.dump(datos, f)
     return datos
+
+
+def cargar_semaforos():
+    """Nodos highway=traffic_signals de OSM dentro de BBOX (cache/semaforos.csv)."""
+    csv = os.path.join(CACHE, "semaforos.csv")
+    if not os.path.exists(csv):
+        import osmium
+        pbf = descargar(URL_PBF, os.path.join(CACHE, "Santiago.osm.pbf"))
+        x0, y0, x1, y1 = BBOX
+
+        class H(osmium.SimpleHandler):
+            def __init__(self):
+                super().__init__()
+                self.p = []
+
+            def node(self, n):
+                if n.tags.get("highway") == "traffic_signals" and n.location.valid():
+                    lo, la = n.location.lon, n.location.lat
+                    if x0 <= lo <= x1 and y0 <= la <= y1:
+                        self.p.append((lo, la))
+        h = H()
+        log("Leyendo semáforos del PBF...")
+        h.apply_file(pbf)
+        pd.DataFrame(h.p, columns=["lon", "lat"]).to_csv(csv, index=False)
+    df = pd.read_csv(csv)
+    log(f"  semáforos vehiculares: {len(df)}")
+    return df
+
+
+def marcar_semaforos(G, sem):
+    """Marca cada arco con semaforo=1 si hay un semáforo a menos de DIST_SEMAFORO m
+    de sus últimos TRAMO_APROX m (la aproximación a la intersección), y ajusta
+    travel_time = largo / (FACTOR_VEL * velocidad) + DEMORA_SEMAFORO * semaforo."""
+    import geopandas as gpd
+    import osmnx as ox
+    from shapely.ops import substring
+    _, e = ox.convert.graph_to_gdfs(G)
+    e = e.to_crs(CRS_M)
+    fin = [substring(g, max(g.length - TRAMO_APROX, 0), g.length) for g in e.geometry]
+    aprox = gpd.GeoDataFrame({"i": range(len(e))}, geometry=fin, crs=CRS_M)
+    pts = gpd.GeoDataFrame(geometry=gpd.points_from_xy(sem.lon, sem.lat), crs=4326).to_crs(CRS_M)
+    j = gpd.sjoin_nearest(aprox, pts, max_distance=DIST_SEMAFORO, how="inner")
+    con = set(j["i"])
+    n = 0
+    for k, (idx, row) in enumerate(e.iterrows()):
+        u, v, key = idx
+        d = G[u][v][key]
+        sf = 1 if k in con else 0
+        n += sf
+        d["semaforo"] = sf
+        d["travel_time"] = d["length"] / (FACTOR_VEL * d["speed_kph"] / 3.6) + DEMORA_SEMAFORO * sf
+    log(f"  arcos con semáforo en la aproximación: {n} de {len(e)}")
+    return n
 
 
 def cargar_siniestros():
@@ -357,13 +417,14 @@ class Red:
                 continue
             if (u, v) not in mejor or d["travel_time"] < mejor[(u, v)][1]["travel_time"]:
                 mejor[(u, v)] = (k, d)
+        SEM = []
         U, V, T, L, geoms, cols = [], [], [], [], [], {c: [] for c in
                                                           ["n_sin", "delito", "P_vial", "P_del", "I", "s_lit", "P_lit"]}
         names = []
         for (u, v), (k, d) in mejor.items():
             ri = pos[tuple(sorted((u, v)))]
             U.append(self.idx[u]); V.append(self.idx[v])
-            T.append(max(d["travel_time"], 0.05)); L.append(d["length"])
+            T.append(max(d["travel_time"], 0.05)); L.append(d["length"]); SEM.append(d.get("semaforo", 0))
             g = d.get("geometry")
             coords = list(g.coords) if g is not None else [(G.nodes[u]["x"], G.nodes[u]["y"]), (G.nodes[v]["x"], G.nodes[v]["y"])]
             geoms.append(coords)
@@ -373,6 +434,7 @@ class Red:
             names.append(nm[0] if isinstance(nm, list) else (nm if isinstance(nm, str) else ""))
         self.U, self.V = np.array(U), np.array(V)
         self.T, self.L = np.array(T), np.array(L)
+        self.sem = np.array(SEM)
         for c, vals in cols.items():
             setattr(self, c, np.array(vals))
         self.geoms, self.names = geoms, names
@@ -412,7 +474,8 @@ class Red:
                 "siniestros": self.n_sin[a].sum(),
                 "exp_del": (self.delito[a] * self.L[a]).sum() / 1000,
                 "criticos": int((self.I[a] > 1 - q).sum()),
-                "criticos_1pct": int((self.I[a] > 1 - Q_BASE).sum())}
+                "criticos_1pct": int((self.I[a] > 1 - Q_BASE).sum()),
+                "semaforos": int(self.sem[a].sum())}
 
 
 def dist_m(r, a, b):
@@ -623,6 +686,8 @@ def exportar_web(r, t, capas, meta_stop, res, resj, demo=False):
     meta = {
         "nombre": "Desvío", "demo": demo, "bbox": BBOX, "nodos": int(r.N), "arcos": int(r.E), "tramos": int(len(t)),
         "q_base": Q_BASE, "q_opciones": Q_SENS, "radio_acceso": RADIO_ACCESO,
+        "tiempo": {"factor_vel": FACTOR_VEL, "demora_semaforo_s": round(DEMORA_SEMAFORO, 1),
+                   "congestion_punta": CONGESTION_PUNTA},
         "stop": {"desde": meta_stop["desde"], "hasta": meta_stop["hasta"], "capas": CAPAS_DELITO},
         "conaset": {"periodo": "2020-2025", "jornada": [HORA_INI, HORA_FIN]},
         "sensibilidad": res.round(2).to_dict(orient="records"),
@@ -684,7 +749,8 @@ def figuras(r, t, res, ejemplo):
         o, z = ejemplo["o"], ejemplo["z"]
         ax.plot(r.x[o], r.y[o], "o", color="black", markersize=9); ax.plot(r.x[z], r.y[z], "s", color="black", markersize=9)
         ax.set_xlim(min(xs) - pad, max(xs) + pad); ax.set_ylim(min(ys) - pad, max(ys) + pad)
-        ax.set_axis_off(); ax.legend(loc="upper right", frameon=True, facecolor="white", edgecolor="#cccccc", framealpha=0.95)
+        ax.set_axis_off()
+        fig.legend(*ax.get_legend_handles_labels(), loc="lower center", ncol=3, frameon=False, bbox_to_anchor=(0.5, -0.02))
         fig.savefig(os.path.join(OUT, "mapa_ejemplo_q.png"), dpi=220, bbox_inches="tight"); plt.close(fig)
 
 
@@ -763,6 +829,13 @@ def main():
         G, locales, paraderos = cargar_grafo()
         sin, sin_total = cargar_siniestros()
     log(f"Grafo: {G.number_of_nodes()} nodos, {G.number_of_edges()} arcos")
+    if a.demo:
+        n_sem, sem = 0, pd.DataFrame(columns=["lon", "lat"])
+        for _, _, d in G.edges(data=True):
+            d["travel_time"] = d["length"] / (FACTOR_VEL * d["speed_kph"] / 3.6)
+    else:
+        sem = cargar_semaforos()
+        n_sem = marcar_semaforos(G, sem)
     tpk = os.path.join(CACHE, "tramos.pkl")
     tcsv = os.path.join(OUT, "tramos_riesgo.csv")
     if os.path.exists(tpk) and not a.demo:
@@ -835,6 +908,10 @@ def main():
         "fCoincide": fmt(val.loc[val.q == Q_BASE, "coinciden_pct"].iloc[0]),
         "fConcSin": fmt(con.loc[con.pct_tramos == 1.0, "pct_siniestros"].iloc[0]),
         "fConcDel": fmt(con.loc[con.pct_tramos == 1.0, "pct_delitos"].iloc[0]),
+        "fSemaforos": fmt(len(sem), 0), "fArcosSem": fmt(n_sem, 0),
+        "fDemoraSem": fmt(DEMORA_SEMAFORO), "fFactorVel": fmt(100 * FACTOR_VEL, 0),
+        "fVelMedia": fmt((df[df.q == 0]["largo_m"].sum() / 1000) / (df[df.q == 0]["tiempo_s"].sum() / 3600)),
+        "fJorMinRPunta": fmt(fj.min_rapida * CONGESTION_PUNTA), "fJorMinExtraPunta": fmt(fj.min_extra * CONGESTION_PUNTA),
     }
     if ej:
         for q, nom in [(0.0, "R"), (Q_BASE, "S"), (0.05, "C")]:
