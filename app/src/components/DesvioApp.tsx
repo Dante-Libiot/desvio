@@ -288,7 +288,7 @@ export default function DesvioApp() {
             <h2 id="t-resultado">Tu ruta <small>{calculando ? "Recalculando…" : `protección ${pct(q)}`}</small></h2>
             <Senal res={res} />
             <Comparacion res={res} ref_={verReferencia ? ref : null} refEstado={refEstado} />
-            <div className="acciones">
+            <div className="acciones-ruta">
               {gmaps && <a className="boton primario" href={gmaps.url} target="_blank" rel="noopener noreferrer">Navegar el desvío en Google Maps</a>}
               <button className="boton" onClick={copiarEnlace}>Copiar enlace</button>
               {sesion && <button className="boton" onClick={guardarRecorrido}>Guardar recorrido</button>}

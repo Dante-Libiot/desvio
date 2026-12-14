@@ -205,6 +205,6 @@ button, input, select { font: inherit; color: inherit; }
 .tabla.con-ref { font-size: 13px; }
 .tabla.con-ref .delta { width: 52px; }
 .leyenda-rutas { flex-wrap: wrap; }
-.acciones { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
-.acciones .boton { text-decoration: none; display: inline-block; }
+.acciones-ruta { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.acciones-ruta .boton { text-decoration: none; display: inline-block; }
 .ayuda a { color: var(--informativa-osc); }
